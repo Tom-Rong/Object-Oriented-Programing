@@ -5,6 +5,8 @@
 | v1 | 2026-12-01 | Initial purpose, design, class/UML design, agent specifications, validation plan |
 | v2 | 2026-12-01 | Player starts at arena center. Fixed wall layout replaced by stun walls that spawn on a timer at random points on a ring around the player; added `WallSpawner` |
 | v3 | 2026-12-01 | Playtest feedback: arena enlarged to 1280 × 800 (scaled down to fit smaller windows, never above 1280 × 800), player speed raised to 320 px/s, start moved to the new center (640, 400) |
+| v4 | 2026-12-01 | Only one stun wall at a time: the spawner checks for a live wall before spawning and skips while one exists (was max 4, which could never be reached). Wall spawn check slowed from every 3.0 s to every 10.0 s for now. Stun no longer pushes the player: they are frozen in place, and `applyStun(wall)` drops its `from` parameter |
+| v5 | 2026-12-01 | Each wall can stun the player only once (`StunWall.spent`). Wall lifetime cut from 8.0 s to 4.0 s. Frame step 3 now says "not stunned or immune" and is done by the `resolveWallStun` function |
 
 > This document is the **single source of truth** for every agent (Developer, Evaluator, Tester).
 > Agents must read it before each task. If the code and this document disagree, the document wins
@@ -68,7 +70,7 @@ While **stunned**, all movement and dash input is ignored.
 | Arena bounds | Player position is clamped inside the arena |
 | Dash distance / cooldown | 150 px toward the cursor, instantaneous, 3.0 s cooldown |
 | Stun walls | Spawned over time on a ring around the player (see 2.4). No fixed walls |
-| Stun on contact | Player stops and loses its target, stunned 1.0 s, pushed 10 px away from the wall |
+| Stun on contact | Player is frozen in place where it touched the wall (no pushback) and loses its target, stunned 1.0 s. It may still overlap the wall; the immunity below lets it walk off |
 | Stun immunity | 1.5 s after a stun ends, walls cannot stun again (the player passes over them) |
 | Dash into wall | The dash is cut short at the wall and the player is stunned |
 | Projectile shape / radius | Circle, radius 6 px |
@@ -81,7 +83,7 @@ While **stunned**, all movement and dash input is ignored.
 | Difficulty step | Every 10 s: spawn interval × 0.9 (floor 250 ms), projectile speed × 1.1 (cap 2.5 × base) |
 | Score | Survival time in seconds |
 
-### 2.4 Player start and stun wall spawning (v3)
+### 2.4 Player start and stun wall spawning (v5)
 Stun walls are not placed by hand. They spawn on a timer, like projectiles, at a random point on a
 ring around the player's **current** position, so the player always has room to move.
 
@@ -89,15 +91,16 @@ ring around the player's **current** position, so the player always has room to 
 |---|---|
 | Player start | Arena center (640, 400), at the start of every run |
 | Wall shape | Axis-aligned square, 32 × 32 px |
-| Spawn interval | Every 3.0 s; the first wall spawns 3.0 s into the run |
+| Spawn check | Every 10.0 s; the first check is 10.0 s into the run (temporary value until more projectile types add variety, see section 6) |
 | Spawn position | Wall center at a random angle (`rng`), 120 px from the player's center |
 | Clear space | 120 px − 14 px (player) − ~23 px (half the square's diagonal) ≈ **83 px** of open space between the player and a new wall |
 | Must fit in arena | The whole wall must be inside the arena. If the chosen angle doesn't fit, retry up to 8 random angles, then skip this spawn |
-| No overlap | A new wall must not overlap an existing wall; otherwise retry as above |
-| Lifetime | Each wall disappears 8.0 s after it spawns |
-| Maximum | At most 4 walls at once; when full, the spawn is skipped |
+| No overlap | A new wall must not overlap an existing wall; otherwise retry as above. (Only matters if the one-at-a-time limit is raised above 1) |
+| Lifetime | Each wall disappears 4.0 s after it spawns |
+| Once per wall | A wall can stun the player **only once**. After its stun it is *spent*: it stays visible until it expires but can't stun again, so the player can stand on it or walk over it freely |
+| One at a time | At most **1** wall exists at once. At each spawn check, if a wall is still alive the spawn is skipped (before any `rng` call); a new wall can appear at the first check after the old one expires. With a 4 s lifetime and a 10 s check, a wall is up for 4 s, then there are 6 s without one (e.g. up 10–14 s, next at 20 s) |
 | Projectiles | Fly over walls (unchanged) |
-| Difficulty | Wall spawning does not speed up in v2 |
+| Difficulty | Wall spawning does not speed up |
 
 ### 2.5 Priorities (highest first)
 1. **Correct collision.** A projectile must never pass through the player undetected.
@@ -158,6 +161,7 @@ export interface IStunning { readonly stunDuration: number; }      // seconds
 | `DashAbility` | core/DashAbility.ts | Tracks the dash cooldown and computes the dash end point |
 | `StunStatus` | core/StunStatus.ts | Tracks the stun timer and the immunity timer |
 | `Spawner` | core/Spawner.ts | Decides when to spawn a projectile, picks an edge point, and computes the aim velocity |
+| `resolveWallStun` (function) | core/wallStun.ts | Frame step 3: finds the first non-spent wall touching a stunnable player, stuns the player, and marks that wall spent |
 | `WallSpawner` | core/WallSpawner.ts | Decides when to spawn a stun wall and picks a valid spot on the ring around the player (2.4) |
 | `DifficultyManager` | core/DifficultyManager.ts | Turns elapsed time into a spawn interval and a speed multiplier |
 | `CollisionSystem` | core/CollisionSystem.ts | Geometry tests (circle–circle, circle–rect, swept) and reporting of hits |
@@ -178,10 +182,10 @@ classDiagram
     class IStunning { <<interface>> +stunDuration: number }
 
     class Entity { <<abstract>> +id: number +position: Vec2 }
-    class Player { +radius +alive +setTarget(p) +stop() +dash(cursor, walls) +applyStun(wall, from) +update(dt) +getBounds() }
+    class Player { +radius +alive +setTarget(p) +stop() +dash(cursor, walls) +applyStun(wall) bool +update(dt) +getBounds() }
     class Hazard { <<abstract>> +getBounds() }
     class Projectile { +velocity: Vec2 +radius +update(dt) +isOutside(arena) }
-    class StunWall { +w +h +stunDuration +remaining +update(dt) +isExpired() }
+    class StunWall { +w +h +stunDuration +remaining +spent +update(dt) +isExpired() +markSpent() }
 
     class MovementController { +speed +step(from, target, dt) Vec2 }
     class DashAbility { +distance +cooldown +remaining +canDash() +use(from, cursor) Vec2 +update(dt) }
@@ -230,7 +234,8 @@ flowchart LR
 ### 3.5 Frame update order (GameScene.update)
 1. Read input → `player.setTarget` / `player.dash` (ignored while stunned).
 2. `player.update(dt)`: stun timers, then movement, then clamp to arena.
-3. Check player vs walls → `player.applyStun` if not immune.
+3. `resolveWallStun(player, walls, collision)`: check player vs walls that are not spent → if the player is not stunned or immune, `player.applyStun(wall)`;
+   if that returns true, `wall.markSpent()`.
 4. `difficulty` → interval and multiplier. `spawner.update` → spawn projectiles if due.
    `wallSpawner.update` → spawn a stun wall around the player if due. `wall.update(dt)` for each
    wall; remove expired walls.
@@ -280,9 +285,9 @@ that responsibility needs**. This is SRP and ISP applied to the agents themselve
 | V3 | No file in `src/core` imports `phaser` | Evaluator (`grep`) |
 | V4 | Movement: reaches the target at 320 px/s and stops within 2 px | Unit test |
 | V5 | Dash: moves 150 px toward the cursor, then blocked for 3 s | Unit test |
-| V6 | Stun: 1.0 s stun, 10 px pushback, 1.5 s immunity, no stun-lock (F4) | Unit test |
-| V7 | Projectiles are removed outside the arena + 20 px, and walls are removed after 8 s (F5) | Unit test |
-| V13 | Wall spawning: every 3 s, 120 px from the player, fully inside the arena, no overlap, max 4 (2.4) | Unit test with a fixed `rng` |
+| V6 | Stun: 1.0 s stun, frozen in place (position unchanged by the stun), 1.5 s immunity, each wall stuns at most once, no stun-lock (F4) | Unit test |
+| V7 | Projectiles are removed outside the arena + 20 px, and walls are removed after 4 s (F5) | Unit test |
+| V13 | Wall spawning: every 10 s, 120 px from the player, fully inside the arena, only one wall at a time (2.4) | Unit test with a fixed `rng` |
 | V8 | A fast projectile cannot tunnel through the player (F3) | Unit test with a swept check |
 | V9 | Difficulty: interval floor 250 ms, speed cap 2.5× | Unit test |
 | V10 | High score persists through the `IStorage` mock and in the browser | Unit test + manual |
@@ -303,3 +308,5 @@ that responsibility needs**. This is SRP and ISP applied to the agents themselve
 ## 6. Open questions (to be resolved in later revisions)
 - Should the dash also give brief invulnerability to projectiles? (v1: **no**.)
 - Should a held right button keep updating the target? (v1: **yes**.)
+- More projectile types will be added later to make the game less predictable. When they arrive,
+  revisit the 10 s wall spawn check from v4.
