@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import type { Player } from '../core/Player';
 import type { StunWall } from '../core/StunWall';
+import type { Projectile } from '../core/Projectile';
 
 const COLORS = {
   target: 0x5fd38d,
@@ -10,9 +11,12 @@ const COLORS = {
   wallEdge: 0xede7f6,
   wallSpent: 0x6b6f7a,
   wallSpentEdge: 0x9a9ea8,
+  projectile: 0xff5252,
+  projectileEdge: 0xffcdd2,
+  playerDead: 0x8a8f99,
 } as const;
 
-/** Doc 3.2: draws the entities as shapes. Feature 3: stun walls and the player (with stun feedback). */
+/** Doc 3.2: draws the entities as shapes: stun walls, projectiles (small circles), and the player. */
 export class Renderer {
   private readonly graphics: Phaser.GameObjects.Graphics;
 
@@ -20,11 +24,21 @@ export class Renderer {
     this.graphics = scene.add.graphics();
   }
 
-  draw(player: Player, walls: readonly StunWall[] = []): void {
+  draw(player: Player, walls: readonly StunWall[] = [], projectiles: readonly Projectile[] = []): void {
     const g = this.graphics;
     g.clear();
     for (const wall of walls) this.drawWall(wall);
     this.drawPlayer(player);
+    // Projectiles fly over walls and are drawn on top so they are never hidden.
+    for (const p of projectiles) this.drawProjectile(p);
+  }
+
+  private drawProjectile(p: Projectile): void {
+    const g = this.graphics;
+    g.fillStyle(COLORS.projectile, 1);
+    g.fillCircle(p.position.x, p.position.y, p.radius);
+    g.lineStyle(1, COLORS.projectileEdge, 0.9);
+    g.strokeCircle(p.position.x, p.position.y, p.radius);
   }
 
   private drawWall(wall: StunWall): void {
@@ -50,7 +64,11 @@ export class Renderer {
       g.lineStyle(1, COLORS.target, 0.6);
       g.strokeCircle(target.x, target.y, 4);
     }
-    if (player.isStunned()) {
+    if (!player.alive) {
+      // Dead (game over): grey body.
+      g.fillStyle(COLORS.playerDead, 1);
+      g.fillCircle(x, y, player.radius);
+    } else if (player.isStunned()) {
       // Stunned: yellow body with an outer ring.
       g.fillStyle(COLORS.playerStunned, 1);
       g.fillCircle(x, y, player.radius);

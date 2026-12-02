@@ -7,6 +7,7 @@
 | v3 | 2026-12-01 | Playtest feedback: arena enlarged to 1280 × 800 (scaled down to fit smaller windows, never above 1280 × 800), player speed raised to 320 px/s, start moved to the new center (640, 400) |
 | v4 | 2026-12-01 | Only one stun wall at a time: the spawner checks for a live wall before spawning and skips while one exists (was max 4, which could never be reached). Wall spawn check slowed from every 3.0 s to every 10.0 s for now. Stun no longer pushes the player: they are frozen in place, and `applyStun(wall)` drops its `from` parameter |
 | v5 | 2026-12-01 | Each wall can stun the player only once (`StunWall.spent`). Wall lifetime cut from 8.0 s to 4.0 s. Frame step 3 now says "not stunned or immune" and is done by the `resolveWallStun` function |
+| v6 | 2026-12-01 | Pre-item-4 decisions (defaults chosen by Claude while the architect was away; to be confirmed): frame time capped at 50 ms; swept test uses both start and end positions of player and projectile; interim game-over screen inside GameScene until item 7; projectiles use base values until item 5; projectiles are lethal even while stunned or immune; spawn point uniform along the whole border (architect: "spawn from anywhere along the sides"); first projectile at 1.0 s; zero-length aim falls back to the arena center |
 
 > This document is the **single source of truth** for every agent (Developer, Evaluator, Tester).
 > Agents must read it before each task. If the code and this document disagree, the document wins
@@ -75,11 +76,14 @@ While **stunned**, all movement and dash input is ignored.
 | Dash into wall | The dash is cut short at the wall and the player is stunned |
 | Projectile shape / radius | Circle, radius 6 px |
 | Projectile base speed | 180 px/s |
-| Projectile spawn | Random point on a random arena edge, aimed at the player's position **at spawn time**, then straight line |
+| Projectile spawn | Random point on the arena border (see "Projectile spawn details"), aimed at the player's position **at spawn time**, then straight line |
 | Projectile vs walls | Projectiles pass over walls |
 | Projectile cleanup | Destroyed once fully outside the arena (plus 20 px margin) |
 | Projectile hit | Any player–projectile overlap = game over |
-| Base spawn interval | 1000 ms |
+| Base spawn interval | 1000 ms; the first projectile spawns 1.0 s into the run. Until item 5 (`DifficultyManager`) the interval and speed stay at their base values. `Spawner.update(dt, intervalMs)` takes the interval in **ms**, keeps leftover time, and reports one spawn per call; GameScene calls it again with `dt = 0` until it returns false, so long frames don't lose spawns |
+| Projectile spawn details | A uniformly random point anywhere along the arena's whole border (perimeter 2 × (1280 + 800) = 4160 px), so every spot on every side is equally likely; longer sides get proportionally more projectiles. One `rng()` value × perimeter, walked clockwise from the top-left corner. The projectile starts exactly on the edge. If the aim direction has zero length, aim at the arena center instead |
+| Projectiles vs stun | Projectiles are lethal at all times, including while the player is stunned or immune (immunity only applies to walls) |
+| Frame time cap | `dt` passed to core is capped at **0.05 s** (50 ms) in GameScene. Longer frames (tab switch, hitch) run as 0.05 s, so the game slows down instead of jumping |
 | Difficulty step | Every 10 s: spawn interval × 0.9 (floor 250 ms), projectile speed × 1.1 (cap 2.5 × base) |
 | Score | Survival time in seconds |
 
@@ -113,8 +117,12 @@ ring around the player's **current** position, so the player always has room to 
 - **F1:** The game crashes, throws an uncaught error, or freezes.
 - **F2:** Frame rate below ~50 fps with 100 active projectiles.
 - **F3:** A projectile overlaps the player without ending the game (tunneling). The collision
-  check must account for movement per frame (sub-step or swept test when movement per frame >
-  player radius).
+  check must account for movement per frame: `sweptCircleCircle` takes the start and end
+  positions of **both** the player and the projectile for the frame, and reports a hit if their
+  closest distance at any time during the frame is ≤ the sum of the radii (6 + 14 = 20 px).
+  Together with the 50 ms frame cap this holds even at the 2.5× speed cap (450 px/s → 22.5 px/frame). Note: step 5 removes
+  off-screen projectiles before step 6 checks hits; that is safe below ~690 px/s (a grazing path near the edge). If speeds ever go
+  higher, step 6 must check the list from before removal.
 - **F4:** Stun-lock. The player is stunned again immediately after a stun ends.
 - **F5:** Unbounded objects. Projectiles that leave the arena, or stun walls past their lifetime, are not destroyed.
 - **F6:** The player leaves the arena bounds.
@@ -161,6 +169,9 @@ export interface IStunning { readonly stunDuration: number; }      // seconds
 | `DashAbility` | core/DashAbility.ts | Tracks the dash cooldown and computes the dash end point |
 | `StunStatus` | core/StunStatus.ts | Tracks the stun timer and the immunity timer |
 | `Spawner` | core/Spawner.ts | Decides when to spawn a projectile, picks an edge point, and computes the aim velocity |
+| `capFrameDt` (function) | core/frameTime.ts | Frame step 0: `min(deltaMs / 1000, 0.05)`, 0 for NaN or negative |
+| `updateProjectiles` (function) | core/projectileSteps.ts | Frame step 5: moves projectiles and returns those still inside the arena + margin |
+| `resolveProjectileHit` (function) | core/projectileSteps.ts | Frame step 6: swept player-vs-projectile check; on a hit sets `player.alive = false` and returns the projectile |
 | `resolveWallStun` (function) | core/wallStun.ts | Frame step 3: finds the first non-spent wall touching a stunnable player, stuns the player, and marks that wall spent |
 | `WallSpawner` | core/WallSpawner.ts | Decides when to spawn a stun wall and picks a valid spot on the ring around the player (2.4) |
 | `DifficultyManager` | core/DifficultyManager.ts | Turns elapsed time into a spawn interval and a speed multiplier |
@@ -193,7 +204,7 @@ classDiagram
     class Spawner { +update(dt, interval) bool +spawn(target, speed, rng) Projectile }
     class WallSpawner { +update(dt) bool +spawn(playerPos, walls, arena, rng) StunWall | null }
     class DifficultyManager { +spawnInterval(elapsed) +speedMultiplier(elapsed) }
-    class CollisionSystem { +circleCircle(a,b) +circleRect(c,r) +sweptCircleCircle(a, prev, b) }
+    class CollisionSystem { +circleCircle(a,b) +circleRect(c,r) +sweptCircleCircle(aStart, aEnd, bStart, bEnd, rSum) bool }
     class ScoreManager { +time +update(dt) +high +commit() }
 
     Entity <|-- Player
@@ -232,6 +243,7 @@ flowchart LR
 ```
 
 ### 3.5 Frame update order (GameScene.update)
+0. `dt = min(delta / 1000, 0.05)` (frame time cap, 2.3).
 1. Read input → `player.setTarget` / `player.dash` (ignored while stunned).
 2. `player.update(dt)`: stun timers, then movement, then clamp to arena.
 3. `resolveWallStun(player, walls, collision)`: check player vs walls that are not spent → if the player is not stunned or immune, `player.applyStun(wall)`;
@@ -239,8 +251,10 @@ flowchart LR
 4. `difficulty` → interval and multiplier. `spawner.update` → spawn projectiles if due.
    `wallSpawner.update` → spawn a stun wall around the player if due. `wall.update(dt)` for each
    wall; remove expired walls.
-5. `projectile.update(dt)` for each projectile. Remove the ones outside the arena.
-6. Swept check of player vs projectiles → on hit: `score.commit()`, go to GameOverScene.
+5. `updateProjectiles(projectiles, dt, arena)`: move each projectile and keep only those inside the arena + margin.
+6. `resolveProjectileHit(player, playerStart, projectiles, dt, collision)`: swept check of player vs projectiles (start and end of this frame for both) → on hit: the player
+   dies. Until item 7: the run stops, a "Game over: click to restart" text is shown in GameScene,
+   and a left click restarts GameScene. From item 7: `score.commit()`, go to GameOverScene.
 7. `score.update(dt)`, `renderer.draw()`, `hud.draw()`.
 
 ---
@@ -288,6 +302,7 @@ that responsibility needs**. This is SRP and ISP applied to the agents themselve
 | V6 | Stun: 1.0 s stun, frozen in place (position unchanged by the stun), 1.5 s immunity, each wall stuns at most once, no stun-lock (F4) | Unit test |
 | V7 | Projectiles are removed outside the arena + 20 px, and walls are removed after 4 s (F5) | Unit test |
 | V13 | Wall spawning: every 10 s, 120 px from the player, fully inside the arena, only one wall at a time (2.4) | Unit test with a fixed `rng` |
+| V14 | F2: with 100 projectiles on screen the game stays at ≥ ~50 fps. Dev builds only: pressing **P** spawns 100 projectiles at once, and an FPS counter is shown in a corner (both hidden in production builds, `import.meta.env.DEV`) | Human, using the debug key; the result is written in the tester log |
 | V8 | A fast projectile cannot tunnel through the player (F3) | Unit test with a swept check |
 | V9 | Difficulty: interval floor 250 ms, speed cap 2.5× | Unit test |
 | V10 | High score persists through the `IStorage` mock and in the browser | Unit test + manual |
@@ -301,7 +316,7 @@ that responsibility needs**. This is SRP and ISP applied to the agents themselve
 2. `Entity`, interfaces, `MovementController`, `Player` + right-click movement.
 3. `StunWall`, `WallSpawner`, `StunStatus`, wall collision and stun.
 4. `Projectile`, `Spawner`, `CollisionSystem`, game over.
-5. `DifficultyManager`.
+5. `DifficultyManager`, plus the dev-only F2 stress tools (V14: **P** spawns 100 projectiles, FPS counter).
 6. `DashAbility`.
 7. `ScoreManager`, `HUD`, Menu and Game Over scenes.
 
@@ -310,3 +325,5 @@ that responsibility needs**. This is SRP and ISP applied to the agents themselve
 - Should a held right button keep updating the target? (v1: **yes**.)
 - More projectile types will be added later to make the game less predictable. When they arrive,
   revisit the 10 s wall spawn check from v4.
+- Item 6 (dash): the swept check treats the player's motion as one straight line per frame. A dash is an
+  instant 150 px jump, so decide how a dash frame is checked (e.g. sweep along the dash path).

@@ -1,4 +1,4 @@
-/** Game constants from DEVELOPMENT_DOC.md sections 2.3 and 2.4 (v5). Pure data, no Phaser. */
+/** Game constants from DEVELOPMENT_DOC.md sections 2.3 and 2.4 (v6). Pure data, no Phaser. */
 export const ARENA = { width: 1280, height: 800 } as const;
 
 /** Arena size type, used by classes that clamp or test against the arena. */
@@ -26,4 +26,17 @@ export const WALL = {
   maxRetries: 8,       // extra random angles after the first one fails
   lifetime: 4.0,       // s (v5, was 8.0)
   max: 1,              // walls alive at once (v4: one at a time)
+} as const;
+
+/** Projectile rules (doc 2.3, v6). Base values only until item 5 (DifficultyManager). */
+export const PROJECTILE = {
+  radius: 6,             // px
+  baseSpeed: 180,        // px/s
+  outsideMargin: 20,     // px beyond the arena edge before a projectile is removed
+  baseInterval: 1000,    // ms between spawns; the first spawn is at 1.0 s
+} as const;
+
+/** Frame time cap (doc 2.3 v6, 3.5 step 0): dt passed to core is at most 0.05 s. */
+export const FRAME = {
+  maxDt: 0.05,           // s
 } as const;
