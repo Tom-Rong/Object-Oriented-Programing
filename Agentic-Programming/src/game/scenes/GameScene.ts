@@ -72,7 +72,7 @@ export class GameScene extends Phaser.Scene {
     // 2. Stun timers, movement, clamp.
     this.player.update(dt);
 
-    // 3. Player vs walls that are not spent -> stun if not stunned/immune, then mark the wall spent.
+    // 3. Player vs walls that are armed and not spent -> stun if not stunned/immune, then mark the wall spent.
     resolveWallStun(this.player, this.walls, this.collision);
 
     // 4. Projectile spawning (base interval and speed until item 5); owed spawns are caught up.
@@ -81,9 +81,9 @@ export class GameScene extends Phaser.Scene {
       this.projectiles.push(this.spawner.spawn(this.player.position, PROJECTILE.baseSpeed, this.rng));
       due = this.spawner.update(0, PROJECTILE.baseInterval);
     }
-    //    Wall spawning, wall lifetime, remove expired walls (F5).
+    //    Wall spawning (ring centered on the player, no rng), wall lifetime, remove expired walls (F5).
     if (this.wallSpawner.update(dt)) {
-      const wall = this.wallSpawner.spawn(this.player.position, this.walls, ARENA, this.rng);
+      const wall = this.wallSpawner.spawn(this.player.position, this.walls);
       if (wall) this.walls.push(wall);
     }
     for (const wall of this.walls) wall.update(dt);

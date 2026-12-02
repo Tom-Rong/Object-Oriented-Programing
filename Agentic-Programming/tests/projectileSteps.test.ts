@@ -5,7 +5,7 @@ import { StunWall } from '../src/core/StunWall';
 import { Spawner } from '../src/core/Spawner';
 import { CollisionSystem } from '../src/core/CollisionSystem';
 import { capFrameDt } from '../src/core/frameTime';
-import { ARENA, PROJECTILE } from '../src/core/config';
+import { ARENA, PROJECTILE, WALL } from '../src/core/config';
 import { seededRng } from './helpers';
 
 const cs = new CollisionSystem();
@@ -49,34 +49,43 @@ describe('updateProjectiles (doc 3.5 step 5, V7, F5)', () => {
 
 describe('projectiles pass over walls (doc 2.3 "Projectile vs walls")', () => {
   function snapshot(w: StunWall) {
-    return { x: w.position.x, y: w.position.y, w: w.w, h: w.h, remaining: w.remaining, spent: w.spent };
+    return { x: w.position.x, y: w.position.y, radius: w.radius, thickness: w.thickness, remaining: w.remaining, spent: w.spent };
   }
 
   it.each([
     ['live', false],
     ['spent', true],
   ])('a projectile flies straight through a %s StunWall, unchanged, and the wall is unchanged', (_label, spent) => {
-    const wall = new StunWall({ x: 640, y: 400 }); // 32 x 32 (WALL.size), covers x 624..656, y 384..416
+    // Ring centered at (640, 400), r 150, band 8 (146..154). Armed, so it could stun the player.
+    const wall = new StunWall({ x: 640, y: 400 });
+    wall.update(WALL.armTime);
+    expect(wall.isArmed()).toBe(true);
     if (spent) wall.markSpent();
     const before = snapshot(wall);
     expect(before.spent).toBe(spent);
 
-    const start = { x: 500, y: 410 };
-    const v = { x: 180, y: -20 }; // crosses the wall during the run
+    const start = { x: 300, y: 410 }; // 340 px from the ring center: well outside the band
+    const v = { x: 180, y: -20 }; // crosses the band twice (left side, then right side) during the run
     const p = new Projectile({ ...start }, { ...v });
     let list: Projectile[] = [p];
     let t = 0;
     let insideWallFrames = 0;
-    for (let i = 0; i < 60; i++) { // 3 s at 50 ms: 500 -> 1040 in x
+    let bandCrossings = 0;
+    let wasTouching = false;
+    for (let i = 0; i < 60; i++) { // 3 s at 50 ms: 300 -> 840 in x, crossing x ~490 and ~790
       list = updateProjectiles(list, DT, ARENA);
       t += DT;
       expect(list).toEqual([p]); // never removed while inside the arena
       expect(p.velocity).toEqual(v);
       expect(p.position.x).toBeCloseTo(start.x + v.x * t, 9);
       expect(p.position.y).toBeCloseTo(start.y + v.y * t, 9);
-      if (cs.circleRect(p.getBounds(), wall.getBounds())) insideWallFrames++;
+      const touchingBand = cs.circleRing(p.getBounds(), wall.getBounds());
+      if (touchingBand && !wasTouching) bandCrossings++;
+      if (touchingBand) insideWallFrames++;
+      wasTouching = touchingBand;
     }
-    expect(insideWallFrames).toBeGreaterThan(0); // the path really crossed the wall
+    expect(insideWallFrames).toBeGreaterThan(0); // the path really crossed the band
+    expect(bandCrossings).toBe(2); // in through the left side of the ring, out through the right
     expect(snapshot(wall)).toEqual(before);
   });
 });

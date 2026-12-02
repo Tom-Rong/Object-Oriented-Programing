@@ -1,8 +1,9 @@
-import { CollisionSystem, type CircleBounds, type RectBounds } from '../src/core/CollisionSystem';
+import { CollisionSystem, type CircleBounds, type RectBounds, type RingBounds } from '../src/core/CollisionSystem';
 
 const cs = new CollisionSystem();
 const circle = (x: number, y: number, r: number): CircleBounds => ({ kind: 'circle', x, y, r });
 const rect = (x: number, y: number, w: number, h: number): RectBounds => ({ kind: 'rect', x, y, w, h });
+const ring = (x: number, y: number, r = 150, thickness = 8): RingBounds => ({ kind: 'ring', x, y, r, thickness });
 
 describe('CollisionSystem', () => {
   describe('closestPointOnRect', () => {
@@ -49,28 +50,10 @@ describe('CollisionSystem', () => {
       expect(cs.circleRect(circle(3, 4, 5), rect(0, 0, 0, 0))).toBe(true);
       expect(cs.circleRect(circle(3, 4, 4.9), rect(0, 0, 0, 0))).toBe(false);
     });
-    it('works with the player (r 14) against a 32x32 wall', () => {
-      const wall = rect(684, 384, 32, 32);
-      expect(cs.circleRect(circle(670, 400, 14), wall)).toBe(true);
-      expect(cs.circleRect(circle(669.9, 400, 14), wall)).toBe(false);
-    });
-  });
-
-  describe('rectRect', () => {
-    const a = rect(0, 0, 32, 32);
-    it('detects overlap and containment', () => {
-      expect(cs.rectRect(a, rect(16, 16, 32, 32))).toBe(true);
-      expect(cs.rectRect(a, rect(8, 8, 4, 4))).toBe(true);
-      expect(cs.rectRect(a, a)).toBe(true);
-    });
-    it('rects that only share an edge or a corner do not overlap', () => {
-      expect(cs.rectRect(a, rect(32, 0, 32, 32))).toBe(false);
-      expect(cs.rectRect(a, rect(0, 32, 32, 32))).toBe(false);
-      expect(cs.rectRect(a, rect(32, 32, 32, 32))).toBe(false);
-    });
-    it('separated rects do not overlap', () => {
-      expect(cs.rectRect(a, rect(100, 0, 32, 32))).toBe(false);
-      expect(cs.rectRect(a, rect(0, -40, 32, 32))).toBe(false);
+    it('works with a radius-14 circle against a 32x32 rect', () => {
+      const r32 = rect(684, 384, 32, 32);
+      expect(cs.circleRect(circle(670, 400, 14), r32)).toBe(true);
+      expect(cs.circleRect(circle(669.9, 400, 14), r32)).toBe(false);
     });
   });
 });
@@ -132,6 +115,89 @@ describe('CollisionSystem (backlog item 4)', () => {
     it('is symmetric in A and B', () => {
       const a0 = { x: 0, y: 0 }, a1 = { x: 30, y: 10 }, b0 = { x: 80, y: -40 }, b1 = { x: -20, y: 60 };
       expect(cs.sweptCircleCircle(a0, a1, b0, b1, 20)).toBe(cs.sweptCircleCircle(b0, b1, a0, a1, 20));
+    });
+  });
+});
+
+describe('CollisionSystem.circleRing (doc 2.4 v7 touch rule)', () => {
+  // Ring at (640, 400), r 150 to the band middle, band 8 (146..154). Player r 14: touch limit 18,
+  // so the player touches when its center is 132..168 px from the ring center.
+  const C = { x: 640, y: 400 };
+  const R = ring(C.x, C.y);
+  const player = (dx: number, dy = 0) => circle(C.x + dx, C.y + dy, 14);
+
+  it('the center of the ring is not a touch', () => {
+    expect(cs.circleRing(player(0), R)).toBe(false);
+  });
+
+  it('the open inside does not touch: up to 132 px from the center (146 - 14)', () => {
+    for (const d of [10, 50, 100, 131.99]) {
+      expect(cs.circleRing(player(d), R)).toBe(false);
+      expect(cs.circleRing(player(-d), R)).toBe(false);
+      expect(cs.circleRing(player(0, d), R)).toBe(false);
+    }
+  });
+
+  it('touching the band from inside (132 px from the center = 18 px from the band middle)', () => {
+    expect(cs.circleRing(player(132), R)).toBe(true);
+    expect(cs.circleRing(player(0, -132), R)).toBe(true);
+    expect(cs.circleRing(player(140), R)).toBe(true);
+  });
+
+  it('touching the band from outside (168 px from the center)', () => {
+    expect(cs.circleRing(player(168), R)).toBe(true);
+    expect(cs.circleRing(player(-168), R)).toBe(true);
+    expect(cs.circleRing(player(160), R)).toBe(true);
+  });
+
+  it('on the band itself is a touch', () => {
+    for (const d of [146, 150, 154]) expect(cs.circleRing(player(d), R)).toBe(true);
+  });
+
+  it('exact boundary: 18 px from the band middle touches, 18.01 px does not', () => {
+    expect(cs.circleRing(player(150 - 18), R)).toBe(true);
+    expect(cs.circleRing(player(150 + 18), R)).toBe(true);
+    expect(cs.circleRing(player(150 - 18.01), R)).toBe(false);
+    expect(cs.circleRing(player(150 + 18.01), R)).toBe(false);
+  });
+
+  it('uses the true distance in every direction (exact Pythagorean triples)', () => {
+    expect(cs.circleRing(player(81, 108), R)).toBe(true);    // 135: inside, within 18 of the band
+    expect(cs.circleRing(player(-78, 104), R)).toBe(false);  // 130: open inside
+    expect(cs.circleRing(player(99, -132), R)).toBe(true);   // 165: outside, within 18
+    expect(cs.circleRing(player(-102, -136), R)).toBe(false); // 170: 20 px from the band middle
+  });
+
+  it('far outside the ring does not touch', () => {
+    expect(cs.circleRing(player(500), R)).toBe(false);
+  });
+
+  it('uses the ring radius and thickness from the bounds (not hard-coded)', () => {
+    const small = ring(0, 0, 50, 20); // band 40..60, limit 14 + 10 = 24
+    expect(cs.circleRing(circle(26, 0, 14), small)).toBe(true);
+    expect(cs.circleRing(circle(25.9, 0, 14), small)).toBe(false);
+    expect(cs.circleRing(circle(74, 0, 14), small)).toBe(true);
+    expect(cs.circleRing(circle(74.1, 0, 14), small)).toBe(false);
+  });
+
+  describe('a ring partly outside the arena (doc 2.4 v7 "Arena edge")', () => {
+    // Player in the top-left corner (14, 14): the ring spans x/y -140..168, partly off-screen.
+    const corner = ring(14, 14);
+
+    it('the clamped player at the center does not touch', () => {
+      expect(cs.circleRing(circle(14, 14, 14), corner)).toBe(false);
+    });
+
+    it('the on-screen part of the band is touchable', () => {
+      expect(cs.circleRing(circle(14 + 132, 14, 14), corner)).toBe(true);
+      expect(cs.circleRing(circle(14, 14 + 132, 14), corner)).toBe(true);
+      expect(cs.circleRing(circle(14 + 131.9, 14, 14), corner)).toBe(false);
+    });
+
+    it('the geometry is unchanged off-screen: a circle on the off-screen arc would touch', () => {
+      // Only the Player arena clamp keeps it off this arc (tested in PlayerStun.test.ts).
+      expect(cs.circleRing(circle(14 - 150, 14, 14), corner)).toBe(true);
+      expect(cs.circleRing(circle(14, 14 - 168, 14), corner)).toBe(true);
     });
   });
 });

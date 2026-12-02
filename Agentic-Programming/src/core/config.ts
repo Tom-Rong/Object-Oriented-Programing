@@ -1,4 +1,4 @@
-/** Game constants from DEVELOPMENT_DOC.md sections 2.3 and 2.4 (v6). Pure data, no Phaser. */
+/** Game constants from DEVELOPMENT_DOC.md sections 2.3 and 2.4 (v7). Pure data, no Phaser. */
 export const ARENA = { width: 1280, height: 800 } as const;
 
 /** Arena size type, used by classes that clamp or test against the arena. */
@@ -18,12 +18,12 @@ export const STUN = {
   immunity: 1.5,       // s, starts when the stun ends
 } as const;
 
-/** Stun wall spawning rules (doc 2.4). */
+/** Stun wall (ring cage) rules (doc 2.4 v7). The ring is centered on the player at spawn time. */
 export const WALL = {
-  size: 32,            // px, axis-aligned square
+  ringRadius: 150,     // px, ring center to the MIDDLE of the band (inner edge 146, outer edge 154)
+  thickness: 8,        // px, band width
   spawnInterval: 10.0, // s, first check at 10.0 s (v4, temporary, see doc section 6)
-  spawnDistance: 120,  // px from the player's center to the wall's center
-  maxRetries: 8,       // extra random angles after the first one fails
+  armTime: 0.3,        // s, flashing warning after spawn: cannot stun yet (counts toward lifetime)
   lifetime: 4.0,       // s (v5, was 8.0)
   max: 1,              // walls alive at once (v4: one at a time)
 } as const;

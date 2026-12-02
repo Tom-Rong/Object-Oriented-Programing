@@ -3,7 +3,8 @@ export interface Vec2 { x: number; y: number; }
 
 export type Bounds =
   | { kind: 'circle'; x: number; y: number; r: number }
-  | { kind: 'rect'; x: number; y: number; w: number; h: number };
+  | { kind: 'rect'; x: number; y: number; w: number; h: number }
+  | { kind: 'ring'; x: number; y: number; r: number; thickness: number }; // v7: r = middle of the band
 
 export interface IUpdatable { update(dt: number): void; }          // dt in seconds
 export interface ICollidable { getBounds(): Bounds; }

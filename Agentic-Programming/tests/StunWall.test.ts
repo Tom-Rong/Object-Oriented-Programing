@@ -8,7 +8,7 @@ function run(w: StunWall, seconds: number, dt = 1 / 60): void {
   for (let i = 0; i < steps; i++) w.update(dt);
 }
 
-describe('StunWall (doc 2.3, 2.4)', () => {
+describe('StunWall (doc 2.3, 2.4 v7 ring)', () => {
   it('is a Hazard and an Entity with a unique id', () => {
     const a = new StunWall({ x: 100, y: 100 });
     const b = new StunWall({ x: 200, y: 100 });
@@ -17,17 +17,33 @@ describe('StunWall (doc 2.3, 2.4)', () => {
     expect(a.id).not.toBe(b.id);
   });
 
-  it('is a 32x32 square centered on its position, stuns 1.0 s, lives 4.0 s (v5)', () => {
+  it('is a ring centered on its position: radius 150, band 8; stuns 1.0 s, lives 4.0 s (v7)', () => {
     const w = new StunWall({ x: 100, y: 200 });
-    expect(w.w).toBe(32);
-    expect(w.h).toBe(32);
-    expect(w.w).toBe(WALL.size);
+    expect(w.radius).toBe(150);
+    expect(w.thickness).toBe(8);
+    expect(w.radius).toBe(WALL.ringRadius);
+    expect(w.thickness).toBe(WALL.thickness);
     expect(w.stunDuration).toBe(1.0);
     expect(w.stunDuration).toBe(STUN.duration);
     expect(w.remaining).toBe(4.0);
     expect(WALL.lifetime).toBe(4.0);
     expect(w.position).toEqual({ x: 100, y: 200 });
-    expect(w.getBounds()).toEqual({ kind: 'rect', x: 84, y: 184, w: 32, h: 32 });
+    expect(w.getBounds()).toEqual({ kind: 'ring', x: 100, y: 200, r: 150, thickness: 8 });
+  });
+
+  it('radius, thickness, lifetime and stunDuration are configurable', () => {
+    const w = new StunWall({ x: 0, y: 0 }, 50, 20, 2, 0.5, 1);
+    expect(w.getBounds()).toEqual({ kind: 'ring', x: 0, y: 0, r: 50, thickness: 20 });
+    expect(w.armTime).toBe(1);
+    expect(w.remaining).toBe(2);
+    expect(w.stunDuration).toBe(0.5);
+  });
+
+  it('getBounds returns a fresh object each call (callers cannot move the ring)', () => {
+    const w = new StunWall({ x: 100, y: 200 });
+    const b = w.getBounds();
+    b.x = 999;
+    expect(w.getBounds().x).toBe(100);
   });
 
   it('copies the center (does not alias the caller object)', () => {
@@ -99,7 +115,7 @@ describe('StunWall (doc 2.3, 2.4)', () => {
       w.update(1);
       w.markSpent();
       expect(w.isExpired()).toBe(false);
-      expect(w.getBounds()).toEqual({ kind: 'rect', x: 84, y: 184, w: 32, h: 32 });
+      expect(w.getBounds()).toEqual({ kind: 'ring', x: 100, y: 200, r: 150, thickness: 8 });
       w.update(3);
       expect(w.isExpired()).toBe(true);
       expect(w.spent).toBe(true);
@@ -115,6 +131,66 @@ describe('StunWall (doc 2.3, 2.4)', () => {
       const w = new StunWall({ x: 100, y: 100 });
       expect(() => { (w as unknown as { spent: boolean }).spent = true; }).toThrow();
       expect(w.spent).toBe(false);
+    });
+  });
+
+  describe('arming warning (doc 2.4 v7: 0.3 s, counts toward the lifetime)', () => {
+    it('defaults to WALL.armTime = 0.3 s; not armed at spawn, age 0', () => {
+      const w = new StunWall({ x: 100, y: 100 });
+      expect(w.armTime).toBe(0.3);
+      expect(w.armTime).toBe(WALL.armTime);
+      expect(w.age).toBe(0);
+      expect(w.isArmed()).toBe(false);
+    });
+
+    it('not armed at 0.29 s, armed exactly at 0.3 s (one step) and after', () => {
+      const a = new StunWall({ x: 100, y: 100 });
+      a.update(0.29);
+      expect(a.isArmed()).toBe(false);
+      const b = new StunWall({ x: 100, y: 100 });
+      b.update(0.3);
+      expect(b.age).toBe(0.3);
+      expect(b.isArmed()).toBe(true);
+      b.update(1);
+      expect(b.isArmed()).toBe(true);
+    });
+
+    it('not armed after 17 frames at 60 fps (0.283 s), armed after 19 (0.317 s)', () => {
+      const w = new StunWall({ x: 100, y: 100 });
+      for (let i = 0; i < 17; i++) w.update(1 / 60);
+      expect(w.isArmed()).toBe(false);
+      w.update(1 / 60);
+      w.update(1 / 60);
+      expect(w.isArmed()).toBe(true);
+    });
+
+    it('the warning counts toward the 4.0 s lifetime: armed for the last 3.7 s', () => {
+      const w = new StunWall({ x: 100, y: 100 });
+      w.update(0.3);
+      expect(w.isArmed()).toBe(true);
+      expect(w.remaining).toBeCloseTo(3.7, 9);
+      w.update(3.7);
+      expect(w.isExpired()).toBe(true);
+    });
+
+    it('ignores non-positive dt for the age too', () => {
+      const w = new StunWall({ x: 100, y: 100 });
+      w.update(0);
+      w.update(-5);
+      expect(w.age).toBe(0);
+      expect(w.isArmed()).toBe(false);
+    });
+
+    it('armTime 0 means armed from spawn; spent does not depend on arming', () => {
+      const w = new StunWall({ x: 0, y: 0 }, undefined, undefined, undefined, undefined, 0);
+      expect(w.isArmed()).toBe(true);
+      expect(w.spent).toBe(false);
+    });
+
+    it('age cannot be assigned from outside (read-only getter)', () => {
+      const w = new StunWall({ x: 100, y: 100 });
+      expect(() => { (w as unknown as { age: number }).age = 5; }).toThrow();
+      expect(w.age).toBe(0);
     });
   });
 });

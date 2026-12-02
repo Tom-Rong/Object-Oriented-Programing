@@ -1,7 +1,7 @@
 import { ARENA, FRAME, PLAYER, PROJECTILE, STUN, WALL } from '../src/core/config';
 
 // The doc's literal numbers are asserted here once; other tests derive from the config.
-describe('config (doc v6)', () => {
+describe('config (doc v7)', () => {
   it('arena is 1280x800 (doc 2.3)', () => {
     expect(ARENA.width).toBe(1280);
     expect(ARENA.height).toBe(800);
@@ -23,8 +23,21 @@ describe('config (doc v6)', () => {
     expect('pushback' in STUN).toBe(false);
   });
 
-  it('walls 32 px, check every 10.0 s, 120 px away, 8 retries, 4.0 s lifetime, max 1 (doc 2.4 v5)', () => {
-    expect(WALL).toEqual({ size: 32, spawnInterval: 10.0, spawnDistance: 120, maxRetries: 8, lifetime: 4.0, max: 1 });
+  it('ring radius 150, band 8, check every 10.0 s, 0.3 s arming, 4.0 s lifetime, max 1 (doc 2.4 v7)', () => {
+    expect(WALL).toEqual({ ringRadius: 150, thickness: 8, spawnInterval: 10.0, armTime: 0.3, lifetime: 4.0, max: 1 });
+  });
+
+  it('removed v5 square-wall values are gone (size, spawnDistance, maxRetries)', () => {
+    for (const k of ['size', 'spawnDistance', 'maxRetries']) expect(k in WALL).toBe(false);
+  });
+
+  it('clear space inside the ring is 146 - 14 = 132 px (doc 2.4 v7)', () => {
+    expect(WALL.ringRadius - WALL.thickness / 2 - PLAYER.radius).toBe(132);
+  });
+
+  it('the player cannot leave the cage during the warning: 320 px/s x 0.3 s = 96 px < 132 px (doc 2.4 v7)', () => {
+    expect(PLAYER.speed * WALL.armTime).toBeCloseTo(96, 9);
+    expect(PLAYER.speed * WALL.armTime).toBeLessThan(WALL.ringRadius - WALL.thickness / 2 - PLAYER.radius);
   });
 
   it('projectile radius 6, base speed 180 px/s, 20 px cleanup margin, base interval 1000 ms (doc 2.3 v6)', () => {

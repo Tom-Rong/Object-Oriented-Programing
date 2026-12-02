@@ -1,28 +1,18 @@
 import { WallSpawner } from '../src/core/WallSpawner';
 import { StunWall } from '../src/core/StunWall';
-import { CollisionSystem } from '../src/core/CollisionSystem';
-import { ARENA, WALL } from '../src/core/config';
+import { ARENA, PLAYER, WALL } from '../src/core/config';
 import type { Vec2 } from '../src/core/interfaces';
-import { dist, scriptedRng, seededRng } from './helpers';
 
-// rng() -> angle = rng() * 2*PI. 0 = right (+x), 0.25 = down (+y), 0.5 = left, 0.75 = up.
-const RIGHT = 0, DOWN = 0.25, LEFT = 0.5, UP = 0.75;
-const cs = new CollisionSystem();
-
-function fullyInside(w: StunWall): boolean {
-  const b = w.getBounds();
-  return b.x >= 0 && b.y >= 0 && b.x + b.w <= ARENA.width && b.y + b.h <= ARENA.height;
-}
-
-describe('WallSpawner (doc 2.4, V13)', () => {
-  it('uses the doc values (v5): 10.0 s, 120 px, 32 px, max 1, 8 retries, 4.0 s lifetime', () => {
+describe('WallSpawner (doc 2.4 v7, V13)', () => {
+  it('uses the doc values: 10.0 s check, max 1, 4.0 s lifetime', () => {
     const s = new WallSpawner();
     expect(s.interval).toBe(10.0);
-    expect(s.distance).toBe(120);
-    expect(s.size).toBe(32);
     expect(s.maxWalls).toBe(1);
-    expect(s.maxRetries).toBe(8);
     expect(WALL.lifetime).toBe(4.0);
+  });
+
+  it('spawn takes (playerPos, walls) only: no arena, no rng (doc 3.3 UML v7)', () => {
+    expect(new WallSpawner().spawn.length).toBe(2);
   });
 
   describe('timing (v4): check every 10 s, first check at 10.0 s', () => {
@@ -65,213 +55,100 @@ describe('WallSpawner (doc 2.4, V13)', () => {
     });
   });
 
-  describe('spawn position: 120 px from the player', () => {
-    it('places the center 120 px away at the rng angle', () => {
-      const s = new WallSpawner();
+  describe('spawn position (v7): a ring centered on the player', () => {
+    it('returns a StunWall centered exactly on the player: radius 150, band 8, 4 s, not spent, arming', () => {
+      const w = new WallSpawner().spawn({ x: 640, y: 400 }, [])!;
+      expect(w).toBeInstanceOf(StunWall);
+      expect(w.position).toEqual({ x: 640, y: 400 });
+      expect(w.getBounds()).toEqual({ kind: 'ring', x: 640, y: 400, r: 150, thickness: 8 });
+      expect(w.remaining).toBe(4);
+      expect(w.spent).toBe(false);
+      expect(w.isArmed()).toBe(false); // 0.3 s warning starts at spawn (doc 2.4 v7)
+      expect(w.armTime).toBe(WALL.armTime);
+    });
+
+    it('is centered on the player wherever the player is', () => {
+      const spots: Vec2[] = [{ x: 100, y: 700 }, { x: 333.5, y: 12.25 }, { x: 1266, y: 786 }];
+      for (const p of spots) expect(new WallSpawner().spawn(p, [])!.position).toEqual(p);
+    });
+
+    it('copies the position: the ring stays where it spawned when the player moves', () => {
       const p = { x: 640, y: 400 };
-      const cases: Array<[number, Vec2]> = [
-        [RIGHT, { x: 760, y: 400 }], [DOWN, { x: 640, y: 520 }],
-        [LEFT, { x: 520, y: 400 }], [UP, { x: 640, y: 280 }],
+      const w = new WallSpawner().spawn(p, [])!;
+      p.x = 900;
+      p.y = 100;
+      expect(w.position).toEqual({ x: 640, y: 400 });
+    });
+
+    it('is deterministic: the same input gives the same ring', () => {
+      const a = new WallSpawner().spawn({ x: 321, y: 123 }, [])!;
+      const b = new WallSpawner().spawn({ x: 321, y: 123 }, [])!;
+      expect(a.getBounds()).toEqual(b.getBounds());
+    });
+  });
+
+  describe('arena edge (v7): the ring may extend past the edge, it is not moved or skipped', () => {
+    it('spawns at the corners and edges, centered on the player, sticking out of the arena', () => {
+      const R = PLAYER.radius;
+      const edgeSpots: Vec2[] = [
+        { x: R, y: R }, { x: ARENA.width - R, y: R }, { x: R, y: ARENA.height - R },
+        { x: ARENA.width - R, y: ARENA.height - R }, { x: R, y: 400 }, { x: 640, y: ARENA.height - R },
       ];
-      for (const [r, expected] of cases) {
-        const w = s.spawn(p, [], ARENA, () => r)!;
-        expect(w).toBeInstanceOf(StunWall);
-        expect(w.position.x).toBeCloseTo(expected.x, 9);
-        expect(w.position.y).toBeCloseTo(expected.y, 9);
-        expect(w.w).toBe(32);
-        expect(w.remaining).toBe(4);
-        expect(w.spent).toBe(false);
+      for (const p of edgeSpots) {
+        const w = new WallSpawner().spawn(p, [])!;
+        expect(w).not.toBeNull();
+        expect(w.position).toEqual(p);
+        const b = w.getBounds();
+        const outer = b.r + b.thickness / 2;
+        const sticksOut = b.x - outer < 0 || b.y - outer < 0 || b.x + outer > ARENA.width || b.y + outer > ARENA.height;
+        expect(sticksOut).toBe(true);
       }
-    });
-
-    it('is always 120 px from the player for any rng value', () => {
-      const s = new WallSpawner();
-      const p = { x: 640, y: 400 };
-      for (let i = 0; i < 100; i++) {
-        const w = s.spawn(p, [], ARENA, () => i / 100)!;
-        expect(dist(w.position, p)).toBeCloseTo(120, 9);
-      }
-    });
-
-    it('leaves about 83 px of open space between the player and the new wall', () => {
-      const s = new WallSpawner();
-      const p = { x: 640, y: 400 };
-      for (let i = 0; i < 100; i++) {
-        const w = s.spawn(p, [], ARENA, () => i / 100)!;
-        const q = cs.closestPointOnRect(w.getBounds(), p);
-        expect(dist(q, p) - 14).toBeGreaterThanOrEqual(120 - 14 - Math.SQRT2 * 16 - 1e-9);
-      }
-    });
-  });
-
-  describe('must fit in the arena', () => {
-    it('retries when the first angle is outside (left edge)', () => {
-      const s = new WallSpawner();
-      const rng = scriptedRng([LEFT, RIGHT]);
-      const w = s.spawn({ x: 50, y: 400 }, [], ARENA, rng)!;
-      expect(rng.calls).toBe(2);
-      expect(w.position.x).toBeCloseTo(170, 9);
-      expect(fullyInside(w)).toBe(true);
-    });
-
-    it('a wall touching the arena edge exactly is inside', () => {
-      const s = new WallSpawner();
-      const w = s.spawn({ x: 136, y: 400 }, [], ARENA, () => LEFT)!;
-      expect(w).not.toBeNull();
-      expect(w.getBounds().x).toBe(0);
-      expect(fullyInside(w)).toBe(true);
-    });
-
-    it('rejects a wall that sticks out by less than its half size', () => {
-      const s = new WallSpawner();
-      // Center at x = 10: inside the arena but its left half is outside.
-      const rng = scriptedRng([LEFT, DOWN]);
-      const w = s.spawn({ x: 130, y: 400 }, [], ARENA, rng)!;
-      expect(rng.calls).toBe(2);
-      expect(w.position.y).toBeCloseTo(520, 9);
-    });
-
-    it('top-left corner: skips outside angles and finds the diagonal', () => {
-      const s = new WallSpawner();
-      const rng = scriptedRng([LEFT, UP, 0.625, 0.125]);
-      const w = s.spawn({ x: 14, y: 14 }, [], ARENA, rng)!;
-      expect(rng.calls).toBe(4);
-      expect(w.position.x).toBeCloseTo(14 + 120 * Math.SQRT1_2, 9);
-      expect(w.position.y).toBeCloseTo(14 + 120 * Math.SQRT1_2, 9);
-      expect(fullyInside(w)).toBe(true);
-    });
-
-    it('bottom-right corner: only up-left angles fit', () => {
-      const s = new WallSpawner();
-      const rng = scriptedRng([RIGHT, DOWN, 0.625]);
-      const p = { x: ARENA.width - 14, y: ARENA.height - 14 };
-      const w = s.spawn(p, [], ARENA, rng)!;
-      expect(rng.calls).toBe(3);
-      expect(fullyInside(w)).toBe(true);
-      expect(dist(w.position, p)).toBeCloseTo(120, 9);
-    });
-
-    it('skips (null) after the first angle and 8 retries all fail (9 rng calls)', () => {
-      const s = new WallSpawner();
-      const rng = scriptedRng(Array(20).fill(LEFT));
-      expect(s.spawn({ x: 14, y: 400 }, [], ARENA, rng)).toBeNull();
-      expect(rng.calls).toBe(9);
-    });
-
-    it('succeeds on the last (8th) retry', () => {
-      const s = new WallSpawner();
-      const rng = scriptedRng([...Array(8).fill(LEFT), RIGHT]);
-      const w = s.spawn({ x: 14, y: 400 }, [], ARENA, rng);
-      expect(w).not.toBeNull();
-      expect(rng.calls).toBe(9);
-    });
-
-    it('does not try a 10th angle even if it would fit', () => {
-      const s = new WallSpawner();
-      const rng = scriptedRng([...Array(9).fill(LEFT), RIGHT]);
-      expect(s.spawn({ x: 14, y: 400 }, [], ARENA, rng)).toBeNull();
-      expect(rng.calls).toBe(9);
-    });
-  });
-
-  // With the v4 cap of 1, a live wall always causes a skip first. The no-overlap rule (still in
-  // doc 2.4) is therefore tested on a spawner configured with a higher cap.
-  describe('no overlap with existing walls (cap configured above 1)', () => {
-    const multi = () => new WallSpawner(WALL.spawnInterval, WALL.spawnDistance, WALL.size, 4);
-
-    it('retries when the candidate overlaps a wall', () => {
-      const s = multi();
-      const existing = [new StunWall({ x: 760, y: 400 })];
-      const rng = scriptedRng([RIGHT, LEFT]);
-      const w = s.spawn({ x: 640, y: 400 }, existing, ARENA, rng)!;
-      expect(rng.calls).toBe(2);
-      expect(w.position.x).toBeCloseTo(520, 9);
-    });
-
-    it('rejects a partial overlap too', () => {
-      const s = multi();
-      const existing = [new StunWall({ x: 780, y: 410 })]; // overlaps a wall at (760, 400)
-      const rng = scriptedRng([RIGHT, UP]);
-      const w = s.spawn({ x: 640, y: 400 }, existing, ARENA, rng)!;
-      expect(rng.calls).toBe(2);
-      expect(cs.rectRect(w.getBounds(), existing[0].getBounds())).toBe(false);
-    });
-
-    it('allows a wall that only shares an edge with another', () => {
-      const s = multi();
-      const existing = [new StunWall({ x: 792, y: 400 })]; // x 776..808, candidate x 744..776
-      const w = s.spawn({ x: 640, y: 400 }, existing, ARENA, scriptedRng([RIGHT]));
-      expect(w).not.toBeNull();
-    });
-
-    it('skips when every angle overlaps', () => {
-      const s = multi();
-      const existing = [new StunWall({ x: 760, y: 400 })];
-      const rng = scriptedRng(Array(9).fill(RIGHT));
-      expect(s.spawn({ x: 640, y: 400 }, existing, ARENA, rng)).toBeNull();
-      expect(rng.calls).toBe(9);
     });
   });
 
   describe('one wall at a time (v4)', () => {
-    it('skips while one live wall exists, before any rng call', () => {
-      const s = new WallSpawner();
-      const rng = scriptedRng([]); // throws if called
-      expect(s.spawn({ x: 640, y: 400 }, [new StunWall({ x: 100, y: 100 })], ARENA, rng)).toBeNull();
-      expect(rng.calls).toBe(0);
-    });
-
-    it('skips even when the live wall is far away and the candidate would fit', () => {
-      const s = new WallSpawner();
-      const rng = scriptedRng([RIGHT]);
-      expect(s.spawn({ x: 640, y: 400 }, [new StunWall({ x: 1200, y: 750 })], ARENA, rng)).toBeNull();
-      expect(rng.calls).toBe(0);
+    it('skips while one live wall exists', () => {
+      expect(new WallSpawner().spawn({ x: 640, y: 400 }, [new StunWall({ x: 100, y: 100 })])).toBeNull();
     });
 
     it('a wall with 1 ms left still blocks the spawn', () => {
-      const s = new WallSpawner();
       const w = new StunWall({ x: 100, y: 100 });
       w.update(WALL.lifetime - 0.001);
       expect(w.isExpired()).toBe(false);
-      const rng = scriptedRng([]);
-      expect(s.spawn({ x: 640, y: 400 }, [w], ARENA, rng)).toBeNull();
-      expect(rng.calls).toBe(0);
+      expect(new WallSpawner().spawn({ x: 640, y: 400 }, [w])).toBeNull();
     });
 
     it('a spent wall that is still alive blocks the spawn (it stays until it expires, doc 2.4 v5)', () => {
-      const s = new WallSpawner();
       const w = new StunWall({ x: 100, y: 100 });
       w.markSpent();
-      const rng = scriptedRng([]);
-      expect(s.spawn({ x: 640, y: 400 }, [w], ARENA, rng)).toBeNull();
-      expect(rng.calls).toBe(0);
+      expect(new WallSpawner().spawn({ x: 640, y: 400 }, [w])).toBeNull();
     });
 
     it('spawns when no wall exists', () => {
-      const s = new WallSpawner();
-      expect(s.spawn({ x: 640, y: 400 }, [], ARENA, () => RIGHT)).not.toBeNull();
+      expect(new WallSpawner().spawn({ x: 640, y: 400 }, [])).not.toBeNull();
     });
 
     it('an expired wall does not count (even if still in the list)', () => {
-      const s = new WallSpawner();
       const w = new StunWall({ x: 100, y: 100 });
       w.update(WALL.lifetime);
       expect(w.isExpired()).toBe(true);
-      const rng = scriptedRng([RIGHT]);
-      expect(s.spawn({ x: 640, y: 400 }, [w], ARENA, rng)).not.toBeNull();
-      expect(rng.calls).toBe(1);
+      expect(new WallSpawner().spawn({ x: 640, y: 400 }, [w])).not.toBeNull();
+    });
+
+    it('does not modify the walls list', () => {
+      const walls: StunWall[] = [];
+      new WallSpawner().spawn({ x: 640, y: 400 }, walls);
+      expect(walls).toHaveLength(0);
     });
 
     it('the cap is configurable (not hard-coded): cap 4 spawns with 3, skips with 4', () => {
-      const s = new WallSpawner(WALL.spawnInterval, WALL.spawnDistance, WALL.size, 4);
+      const s = new WallSpawner(WALL.spawnInterval, 4);
       const four = [
         new StunWall({ x: 100, y: 100 }), new StunWall({ x: 200, y: 100 }),
         new StunWall({ x: 300, y: 100 }), new StunWall({ x: 400, y: 100 }),
       ];
-      expect(s.spawn({ x: 640, y: 400 }, four.slice(0, 3), ARENA, () => RIGHT)).not.toBeNull();
-      const rng = scriptedRng([]);
-      expect(s.spawn({ x: 640, y: 400 }, four, ARENA, rng)).toBeNull();
-      expect(rng.calls).toBe(0);
+      expect(s.spawn({ x: 640, y: 400 }, four.slice(0, 3))).not.toBeNull();
+      expect(s.spawn({ x: 640, y: 400 }, four)).toBeNull();
     });
   });
 
@@ -279,7 +156,7 @@ describe('WallSpawner (doc 2.4, V13)', () => {
    * Doc 3.5 step 4 at 60 fps with the player at the center. `lifetime` lets a test give the
    * spawned walls a different lifetime (same spot) to force a check while a wall is alive.
    */
-  function simulate(s: WallSpawner, seconds: number, rng: () => number, lifetime: number = WALL.lifetime) {
+  function simulate(s: WallSpawner, seconds: number, lifetime: number = WALL.lifetime) {
     const dt = 1 / 60;
     let walls: StunWall[] = [];
     const spawns: number[] = [];
@@ -290,9 +167,9 @@ describe('WallSpawner (doc 2.4, V13)', () => {
       const t = i * dt;
       if (s.update(dt)) {
         const liveBefore = walls.filter((w) => !w.isExpired()).length;
-        const w = s.spawn({ x: 640, y: 400 }, walls, ARENA, rng);
+        const w = s.spawn({ x: 640, y: 400 }, walls);
         if (w) {
-          walls.push(lifetime === WALL.lifetime ? w : new StunWall(w.position, w.w, lifetime));
+          walls.push(lifetime === WALL.lifetime ? w : new StunWall(w.position, w.radius, w.thickness, lifetime));
           spawns.push(t);
         } else if (liveBefore > 0) {
           skippedAlive.push(t);
@@ -310,7 +187,7 @@ describe('WallSpawner (doc 2.4, V13)', () => {
 
   describe('timeline (doc 2.4 v5): 4 s lifetime, 10 s check', () => {
     it('first wall at 10 s, up 10-14 s, no wall until 20 s, then 20-24 s, 30-34 s', () => {
-      const r = simulate(new WallSpawner(), 31, () => RIGHT);
+      const r = simulate(new WallSpawner(), 31);
       expect(r.spawns).toHaveLength(3);
       r.spawns.forEach((t, k) => expect(t).toBeCloseTo(10 * (k + 1), 1));
       expect(r.upAt(9.9)).toBe(false); // nothing before the first check
@@ -330,7 +207,7 @@ describe('WallSpawner (doc 2.4, V13)', () => {
     });
 
     it('with the default values a check never finds a live wall (4 s < 10 s)', () => {
-      const r = simulate(new WallSpawner(), 120, seededRng(9));
+      const r = simulate(new WallSpawner(), 120);
       expect(r.spawns).toHaveLength(12);
       expect(r.skippedAlive).toHaveLength(0);
       expect(r.maxSeen).toBe(1);
@@ -338,23 +215,23 @@ describe('WallSpawner (doc 2.4, V13)', () => {
 
     it('a check while a wall is alive is skipped; the next wall comes at the first check after expiry', () => {
       // Lifetime 25 s with the 10 s check: spawn at 10, skip 20 and 30 (alive until 35), spawn at 40.
-      const r = simulate(new WallSpawner(), 61, seededRng(3), 25);
+      const r = simulate(new WallSpawner(), 61, 25);
       expect(r.spawns.map((t) => Math.round(t))).toEqual([10, 40]);
       expect(r.skippedAlive.map((t) => Math.round(t))).toEqual([20, 30, 50, 60]);
       expect(r.maxSeen).toBe(1);
     });
   });
 
-  describe('simulated run (doc 3.5 step 4) with a seeded rng', () => {
-    it('keeps every rule over a long run with a moving player near edges and corners', () => {
-      const rng = seededRng(12345);
+  describe('simulated run (doc 3.5 step 4) with a moving player near edges and corners', () => {
+    it('every spawned ring is centered on the player at spawn time; never more than one', () => {
       const s = new WallSpawner();
       let walls: StunWall[] = [];
       const dt = 1 / 60;
+      const R = PLAYER.radius;
       const spots: Vec2[] = [
-        { x: 14, y: 14 }, { x: ARENA.width - 14, y: 14 }, { x: 14, y: ARENA.height - 14 },
-        { x: ARENA.width - 14, y: ARENA.height - 14 }, { x: 640, y: 400 }, { x: 14, y: 400 },
-        { x: 640, y: ARENA.height - 14 },
+        { x: R, y: R }, { x: ARENA.width - R, y: R }, { x: R, y: ARENA.height - R },
+        { x: ARENA.width - R, y: ARENA.height - R }, { x: 640, y: 400 }, { x: R, y: 400 },
+        { x: 640, y: ARENA.height - R },
       ];
       let spawned = 0;
       let checks = 0;
@@ -363,12 +240,11 @@ describe('WallSpawner (doc 2.4, V13)', () => {
         const player = spots[Math.floor(frame / 300) % spots.length];
         if (s.update(dt)) {
           checks++;
-          const w = s.spawn(player, walls, ARENA, rng);
+          const w = s.spawn(player, walls);
           if (w) {
             spawned++;
             expect(walls.filter((o) => !o.isExpired())).toHaveLength(0);
-            expect(dist(w.position, player)).toBeCloseTo(120, 9);
-            expect(fullyInside(w)).toBe(true);
+            expect(w.position).toEqual(player);
             walls.push(w);
           }
         }
@@ -378,7 +254,7 @@ describe('WallSpawner (doc 2.4, V13)', () => {
         expect(walls.length).toBeLessThanOrEqual(1);
       }
       expect(checks).toBe(60);
-      expect(spawned).toBeGreaterThan(45);
+      expect(spawned).toBe(60); // no arena-fit skips any more; 4 s < 10 s so never blocked
       expect(maxSeen).toBe(1);
     });
   });

@@ -3,12 +3,14 @@ import type { Bounds, Vec2 } from './interfaces';
 export type CircleBounds = Extract<Bounds, { kind: 'circle' }>;
 /** Rect bounds: x/y is the TOP-LEFT corner, w/h the size. */
 export type RectBounds = Extract<Bounds, { kind: 'rect' }>;
+/** Ring bounds (doc 3.1 v7): x/y is the CENTER, r the radius to the MIDDLE of the band, thickness the band width. */
+export type RingBounds = Extract<Bounds, { kind: 'ring' }>;
 
 /**
- * Doc 3.2: geometry tests and hit reporting.
- * circle-rect (player vs stun wall), rect-rect (wall placement), and, from backlog item 4,
- * circle-circle and the swept circle-circle test (player vs projectile, F3).
- * Touching counts as contact (distance == radius sum is a hit) in every test except rectRect.
+ * Doc 3.2: geometry tests and hit reporting (circle-circle, circle-rect, circle-ring, swept).
+ * circle-ring is player vs stun wall (doc 2.4 v7); circle-circle and the swept test are
+ * player vs projectile (F3). circle-rect is kept for the `rect` Bounds kind (doc 3.3 UML).
+ * Touching counts as contact (distance == limit is a hit) in every test.
  */
 export class CollisionSystem {
   /** Point of the rect closest to `p` (equal to `p` when `p` is inside or on the rect). */
@@ -27,9 +29,14 @@ export class CollisionSystem {
     return dx * dx + dy * dy <= c.r * c.r;
   }
 
-  /** True when two rects share interior area (rects that only share an edge do not overlap). */
-  rectRect(a: RectBounds, b: RectBounds): boolean {
-    return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  /**
+   * Doc 2.4 v7 touch rule: true when the circle overlaps or touches the ring's band, i.e.
+   * `abs(distance(circle, ring center) - ring.r) <= circle.r + ring.thickness / 2`.
+   * Works from inside and from outside; the open inside of the ring is not a hit.
+   */
+  circleRing(c: CircleBounds, ring: RingBounds): boolean {
+    const d = Math.hypot(c.x - ring.x, c.y - ring.y);
+    return Math.abs(d - ring.r) <= c.r + ring.thickness / 2;
   }
 
   /** True when two circles overlap or touch (center distance <= r1 + r2). */
