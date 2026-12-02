@@ -1,0 +1,40 @@
+import { MovementController } from '../src/core/MovementController';
+
+describe('MovementController (doc 2.3, V4)', () => {
+  const mc = new MovementController();
+
+  it('defaults to 200 px/s and 2 px stop distance', () => {
+    expect(mc.speed).toBe(200);
+    expect(mc.stopDistance).toBe(2);
+  });
+
+  it('moves speed * dt in a straight line toward the target', () => {
+    const p = mc.step({ x: 0, y: 0 }, { x: 300, y: 400 }, 0.5); // 100 px along a 3-4-5 line
+    expect(p.x).toBeCloseTo(60);
+    expect(p.y).toBeCloseTo(80);
+  });
+
+  it('never overshoots the target', () => {
+    expect(mc.step({ x: 0, y: 0 }, { x: 10, y: 0 }, 1)).toEqual({ x: 10, y: 0 });
+  });
+
+  it('does not move when within 2 px of the target', () => {
+    expect(mc.step({ x: 0, y: 0 }, { x: 1.5, y: 1 }, 1)).toEqual({ x: 0, y: 0 });
+    expect(mc.hasArrived({ x: 0, y: 0 }, { x: 2, y: 0 })).toBe(true);
+    expect(mc.hasArrived({ x: 0, y: 0 }, { x: 2.01, y: 0 })).toBe(false);
+  });
+
+  it('does not move for dt <= 0', () => {
+    expect(mc.step({ x: 5, y: 5 }, { x: 100, y: 5 }, 0)).toEqual({ x: 5, y: 5 });
+  });
+
+  it('does not mutate its inputs', () => {
+    const from = { x: 0, y: 0 };
+    mc.step(from, { x: 100, y: 0 }, 0.1);
+    expect(from).toEqual({ x: 0, y: 0 });
+  });
+
+  it('honours a custom speed', () => {
+    expect(new MovementController(50).step({ x: 0, y: 0 }, { x: 100, y: 0 }, 1).x).toBeCloseTo(50);
+  });
+});

@@ -3,6 +3,7 @@
 | Version | Date | Summary |
 |---|---|---|
 | v1 | 2026-12-01 | Initial purpose, design, class/UML design, agent specifications, validation plan |
+| v2 | 2026-12-01 | Player starts at arena center. Fixed wall layout replaced by stun walls that spawn on a timer at random points on a ring around the player; added `WallSpawner` |
 
 > This document is the **single source of truth** for every agent (Developer, Evaluator, Tester).
 > Agents must read it before each task. If the code and this document disagree, the document wins
@@ -17,8 +18,8 @@
 
 The player controls a character drawn from simple shapes. They **right-click** to move it and
 press **Space** to dash. Projectiles fly in from the edges of the arena and **one hit ends the
-game**. **Stun walls** placed around the map freeze the player for a moment if touched, which
-leaves them exposed. The goal is to **survive as long as possible**. The game gets harder over
+game**. **Stun walls** keep appearing at random spots in a ring around the player and freeze them for a
+moment if touched, which leaves them exposed. The goal is to **survive as long as possible**. The game gets harder over
 time, and the best time is saved as a high score.
 
 ### Why this project
@@ -64,7 +65,7 @@ While **stunned**, all movement and dash input is ignored.
 | Player speed | 200 px/s, straight line to target, stops when within 2 px of the target |
 | Arena bounds | Player position is clamped inside the arena |
 | Dash distance / cooldown | 150 px toward the cursor, instantaneous, 3.0 s cooldown |
-| Stun walls | Fixed layout of 4–6 axis-aligned rectangles (see 2.4) |
+| Stun walls | Spawned over time on a ring around the player (see 2.4). No fixed walls |
 | Stun on contact | Player stops and loses its target, stunned 1.0 s, pushed 10 px away from the wall |
 | Stun immunity | 1.5 s after a stun ends, walls cannot stun again (the player passes over them) |
 | Dash into wall | The dash is cut short at the wall and the player is stunned |
@@ -78,17 +79,23 @@ While **stunned**, all movement and dash input is ignored.
 | Difficulty step | Every 10 s: spawn interval × 0.9 (floor 250 ms), projectile speed × 1.1 (cap 2.5 × base) |
 | Score | Survival time in seconds |
 
-### 2.4 Wall layout (v1)
-| Wall | x | y | width | height |
-|---|---|---|---|---|
-| W1 | 200 | 140 | 160 | 24 |
-| W2 | 600 | 140 | 24 | 160 |
-| W3 | 300 | 420 | 24 | 140 |
-| W4 | 620 | 470 | 180 | 24 |
-| W5 | 440 | 290 | 80 | 60 |
+### 2.4 Stun wall spawning (v2)
+Stun walls are not placed by hand. They spawn on a timer, like projectiles, at a random point on a
+ring around the player's **current** position, so the player always has room to move.
 
-The player starts at the arena center (480, 320). **Note:** this overlaps W5 and must be resolved
-by the human architect before the walls are implemented (flagged for v2).
+| Rule | Value |
+|---|---|
+| Player start | Arena center (480, 320), at the start of every run |
+| Wall shape | Axis-aligned square, 32 × 32 px |
+| Spawn interval | Every 3.0 s; the first wall spawns 3.0 s into the run |
+| Spawn position | Wall center at a random angle (`rng`), 120 px from the player's center |
+| Clear space | 120 px − 14 px (player) − ~23 px (half the square's diagonal) ≈ **83 px** of open space between the player and a new wall |
+| Must fit in arena | The whole wall must be inside the arena. If the chosen angle doesn't fit, retry up to 8 random angles, then skip this spawn |
+| No overlap | A new wall must not overlap an existing wall; otherwise retry as above |
+| Lifetime | Each wall disappears 8.0 s after it spawns |
+| Maximum | At most 4 walls at once; when full, the spawn is skipped |
+| Projectiles | Fly over walls (unchanged) |
+| Difficulty | Wall spawning does not speed up in v2 |
 
 ### 2.5 Priorities (highest first)
 1. **Correct collision.** A projectile must never pass through the player undetected.
@@ -104,7 +111,7 @@ by the human architect before the walls are implemented (flagged for v2).
   check must account for movement per frame (sub-step or swept test when movement per frame >
   player radius).
 - **F4:** Stun-lock. The player is stunned again immediately after a stun ends.
-- **F5:** Unbounded objects. Projectiles that leave the arena are not destroyed.
+- **F5:** Unbounded objects. Projectiles that leave the arena, or stun walls past their lifetime, are not destroyed.
 - **F6:** The player leaves the arena bounds.
 - **F7:** Core game logic depends on Phaser (it would then be untestable). See 2.7.
 
@@ -144,11 +151,12 @@ export interface IStunning { readonly stunDuration: number; }      // seconds
 | `Player` | core/Player.ts | Holds the player's state (alive, stunned, position, target) and delegates to its components |
 | `Hazard` (abstract) | core/Hazard.ts | Base class for things that harm the player |
 | `Projectile` | core/Projectile.ts | Moves in a straight line with a fixed velocity |
-| `StunWall` | core/StunWall.ts | A static rectangle that stuns |
+| `StunWall` | core/StunWall.ts | A static rectangle that stuns and expires after its lifetime |
 | `MovementController` | core/MovementController.ts | Computes the next position toward a target at a given speed |
 | `DashAbility` | core/DashAbility.ts | Tracks the dash cooldown and computes the dash end point |
 | `StunStatus` | core/StunStatus.ts | Tracks the stun timer and the immunity timer |
-| `Spawner` | core/Spawner.ts | Decides when to spawn, picks an edge point, and computes the aim velocity |
+| `Spawner` | core/Spawner.ts | Decides when to spawn a projectile, picks an edge point, and computes the aim velocity |
+| `WallSpawner` | core/WallSpawner.ts | Decides when to spawn a stun wall and picks a valid spot on the ring around the player (2.4) |
 | `DifficultyManager` | core/DifficultyManager.ts | Turns elapsed time into a spawn interval and a speed multiplier |
 | `CollisionSystem` | core/CollisionSystem.ts | Geometry tests (circle–circle, circle–rect, swept) and reporting of hits |
 | `ScoreManager` | core/ScoreManager.ts | Tracks survival time and loads/saves the high score through an injected `IStorage` |
@@ -171,12 +179,13 @@ classDiagram
     class Player { +radius +alive +setTarget(p) +stop() +dash(cursor, walls) +applyStun(wall, from) +update(dt) +getBounds() }
     class Hazard { <<abstract>> +getBounds() }
     class Projectile { +velocity: Vec2 +radius +update(dt) +isOutside(arena) }
-    class StunWall { +w +h +stunDuration }
+    class StunWall { +w +h +stunDuration +remaining +update(dt) +isExpired() }
 
     class MovementController { +speed +step(from, target, dt) Vec2 }
     class DashAbility { +distance +cooldown +remaining +canDash() +use(from, cursor) Vec2 +update(dt) }
     class StunStatus { +isStunned() +isImmune() +stun(duration) +update(dt) }
     class Spawner { +update(dt, interval) bool +spawn(target, speed, rng) Projectile }
+    class WallSpawner { +update(dt) bool +spawn(playerPos, walls, arena, rng) StunWall | null }
     class DifficultyManager { +spawnInterval(elapsed) +speedMultiplier(elapsed) }
     class CollisionSystem { +circleCircle(a,b) +circleRect(c,r) +sweptCircleCircle(a, prev, b) }
     class ScoreManager { +time +update(dt) +high +commit() }
@@ -192,6 +201,7 @@ classDiagram
     IUpdatable <|.. Projectile
     ILethal <|.. Projectile
     IStunning <|.. StunWall
+    IUpdatable <|.. StunWall
     Player *-- MovementController
     Player *-- DashAbility
     Player *-- StunStatus
@@ -209,6 +219,7 @@ flowchart LR
     UC2 --> UC5[Touch stun wall → stunned]
     UC3 --> UC5
     S((Game system)) --> UC6[Spawn projectiles]
+    S --> UC10[Spawn stun walls around player]
     S --> UC7[Increase difficulty]
     S --> UC8[Detect hit → Game Over]
     S --> UC9[Save high score]
@@ -219,6 +230,8 @@ flowchart LR
 2. `player.update(dt)`: stun timers, then movement, then clamp to arena.
 3. Check player vs walls → `player.applyStun` if not immune.
 4. `difficulty` → interval and multiplier. `spawner.update` → spawn projectiles if due.
+   `wallSpawner.update` → spawn a stun wall around the player if due. `wall.update(dt)` for each
+   wall; remove expired walls.
 5. `projectile.update(dt)` for each projectile. Remove the ones outside the arena.
 6. Swept check of player vs projectiles → on hit: `score.commit()`, go to GameOverScene.
 7. `score.update(dt)`, `renderer.draw()`, `hud.draw()`.
@@ -266,7 +279,8 @@ that responsibility needs**. This is SRP and ISP applied to the agents themselve
 | V4 | Movement: reaches the target at 200 px/s and stops within 2 px | Unit test |
 | V5 | Dash: moves 150 px toward the cursor, then blocked for 3 s | Unit test |
 | V6 | Stun: 1.0 s stun, 10 px pushback, 1.5 s immunity, no stun-lock (F4) | Unit test |
-| V7 | Projectiles are removed outside the arena + 20 px (F5) | Unit test |
+| V7 | Projectiles are removed outside the arena + 20 px, and walls are removed after 8 s (F5) | Unit test |
+| V13 | Wall spawning: every 3 s, 120 px from the player, fully inside the arena, no overlap, max 4 (2.4) | Unit test with a fixed `rng` |
 | V8 | A fast projectile cannot tunnel through the player (F3) | Unit test with a swept check |
 | V9 | Difficulty: interval floor 250 ms, speed cap 2.5× | Unit test |
 | V10 | High score persists through the `IStorage` mock and in the browser | Unit test + manual |
@@ -278,13 +292,12 @@ that responsibility needs**. This is SRP and ISP applied to the agents themselve
 ## 5. Feature backlog (implementation order)
 1. Project setup: Vite + TypeScript + Phaser + Vitest, empty arena scene.
 2. `Entity`, interfaces, `MovementController`, `Player` + right-click movement.
-3. `StunWall`, `StunStatus`, wall collision and stun.
+3. `StunWall`, `WallSpawner`, `StunStatus`, wall collision and stun.
 4. `Projectile`, `Spawner`, `CollisionSystem`, game over.
 5. `DifficultyManager`.
 6. `DashAbility`.
 7. `ScoreManager`, `HUD`, Menu and Game Over scenes.
 
 ## 6. Open questions (to be resolved in later revisions)
-- Player start position overlaps wall W5 (section 2.4).
 - Should the dash also give brief invulnerability to projectiles? (v1: **no**.)
 - Should a held right button keep updating the target? (v1: **yes**.)

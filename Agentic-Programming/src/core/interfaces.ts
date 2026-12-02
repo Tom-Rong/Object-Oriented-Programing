@@ -1,0 +1,12 @@
+/** Capability interfaces from DEVELOPMENT_DOC.md section 3.1 (Interface Segregation). */
+export interface Vec2 { x: number; y: number; }
+
+export type Bounds =
+  | { kind: 'circle'; x: number; y: number; r: number }
+  | { kind: 'rect'; x: number; y: number; w: number; h: number };
+
+export interface IUpdatable { update(dt: number): void; }          // dt in seconds
+export interface ICollidable { getBounds(): Bounds; }
+export interface IMovable { setTarget(p: Vec2): void; stop(): void; }
+export interface ILethal { readonly lethal: true; }                // touching it ends the game
+export interface IStunning { readonly stunDuration: number; }      // seconds
