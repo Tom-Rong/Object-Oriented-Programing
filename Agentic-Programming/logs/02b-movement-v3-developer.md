@@ -53,3 +53,14 @@ No Phaser import in `src/core`.
 - Minor: the doc does not say what the page outside the scaled canvas looks like or require
   the parent element to fill the window; I made `#game` fill the viewport because `Scale.FIT`
   needs a sized parent. No doc change required.
+
+## Size cap
+- Doc: v3 row, 2.2, 2.3 (canvas scaled down to fit, never above 1280 x 800; centered on larger windows).
+- `src/main.ts`: added `max: { width: ARENA.width, height: ARENA.height }` to the scale config,
+  next to the existing `Scale.FIT` and `CENTER_BOTH`. Values come from `ARENA`, no literals.
+- `index.html`: no change needed. `#game` already fills the viewport (100vw x 100vh), and
+  `CENTER_BOTH` centers the canvas inside that parent, so at the 1280 x 800 cap it is centered
+  with the page background (#111318) around it.
+- `npm run build`: pass. `npm test`: pass, 4 files, 38 tests.
+- Not verified in a browser; manual check suggested: on a window larger than 1280 x 800 the canvas
+  stays 1280 x 800 and centered; on a smaller window it shrinks and keeps its aspect ratio.
