@@ -1,6 +1,6 @@
 import { Projectile } from './Projectile';
 import type { Vec2 } from './interfaces';
-import { ARENA, PROJECTILE, type ArenaSize } from './config';
+import { ARENA, PROJECTILE, SPAWNER, type ArenaSize } from './config';
 
 /** Tolerance (s) so that e.g. 20 frames of 0.05 s reach exactly 1.0 s despite float rounding. */
 const EPSILON = 1e-9;
@@ -9,7 +9,7 @@ const EPSILON = 1e-9;
  * Doc 3.2: decides when to spawn a projectile, picks an edge point, and computes the aim
  * velocity (doc 2.3 "Projectile spawn", "Projectile spawn details", v6).
  *
- * Timing: `interval` is in **milliseconds** (doc 2.3 base 1000 ms, item-5 floor 250 ms);
+ * Timing: `interval` is in **milliseconds** (doc 2.3 base 1000 ms, difficulty floor 250 ms, guard 1 ms);
  * `dt` is in seconds like everywhere else. Elapsed time is accumulated and the leftover is
  * kept after each spawn, so the first spawn is at `interval` (1.0 s at base) and long frames
  * do not lose spawns: one spawn is reported per call, and calling `update(0, interval)` again
@@ -23,11 +23,15 @@ export class Spawner {
     readonly radius: number = PROJECTILE.radius,
   ) {}
 
-  /** Advances the timer by `dt` seconds; true when a spawn is due (`interval` in ms). */
+  /**
+   * Advances the timer by `dt` seconds; true when a spawn is due (`interval` in ms).
+   * Guard (doc 2.3 v8): any interval below 1 ms (including 0, negative and NaN) is treated as
+   * 1 ms, so a 0.05 s frame owes at most 50 spawns and the `dt = 0` catch-up loop always ends.
+   */
   update(dt: number, interval: number): boolean {
     if (dt > 0) this.elapsed += dt;
-    const step = interval / 1000;
-    if (!(step > 0)) return false;
+    const ms = interval >= SPAWNER.minInterval ? interval : SPAWNER.minInterval;
+    const step = ms / 1000;
     if (this.elapsed + EPSILON >= step) {
       this.elapsed = Math.max(0, this.elapsed - step);
       return true;

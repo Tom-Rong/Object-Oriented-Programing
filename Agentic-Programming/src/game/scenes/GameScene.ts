@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { ARENA, PLAYER, PROJECTILE } from '../../core/config';
+import { DifficultyManager } from '../../core/DifficultyManager';
 import { Player } from '../../core/Player';
 import { StunWall } from '../../core/StunWall';
 import { WallSpawner } from '../../core/WallSpawner';
@@ -11,12 +12,14 @@ import { resolveProjectileHit, updateProjectiles } from '../../core/projectileSt
 import { capFrameDt } from '../../core/frameTime';
 import { InputHandler } from '../InputHandler';
 import { Renderer } from '../Renderer';
+import { DebugTools } from '../DebugTools';
 
 /**
  * Wires core objects to Phaser and runs the frame order of doc 3.5 (steps 0-7).
  * Feature 4: projectiles, swept hit check, and the interim game over (until item 7):
  * the run stops, "Game over: click to restart" is shown, and a left click restarts this scene.
- * Base spawn interval and speed only (no DifficultyManager until item 5).
+ * Feature 5 (v8): `elapsed` (sum of capped dt, reset on restart) drives DifficultyManager in
+ * step 4; a projectile's speed is fixed at spawn. Dev builds only: DebugTools (FPS, P burst).
  *
  * Restart uses `scene.restart()`: create() rebuilds every core object. Phaser's InputPlugin
  * removes all its listeners on scene shutdown, so listeners are never duplicated.
@@ -30,6 +33,9 @@ export class GameScene extends Phaser.Scene {
   private collision!: CollisionSystem;
   private inputHandler!: InputHandler;
   private entityRenderer!: Renderer;
+  private difficulty!: DifficultyManager;
+  private debugTools: DebugTools | null = null;
+  private elapsed = 0;
   private gameOver = false;
   private readonly rng: () => number = Math.random;
 
@@ -43,6 +49,8 @@ export class GameScene extends Phaser.Scene {
 
     // Every run starts from a clean state (fields are not re-initialized by scene.restart()).
     this.gameOver = false;
+    this.elapsed = 0;
+    this.difficulty = new DifficultyManager();
     this.player = new Player({ x: PLAYER.start.x, y: PLAYER.start.y }, ARENA);
     this.walls = [];
     this.projectiles = [];
@@ -57,9 +65,13 @@ export class GameScene extends Phaser.Scene {
     });
     this.entityRenderer = new Renderer(this);
     this.entityRenderer.draw(this.player, this.walls, this.projectiles);
+    // Dev builds only (doc 3.2, V14). The old instance's text and key listener die with the
+    // previous scene run, so restart creates exactly one.
+    this.debugTools = import.meta.env.DEV ? new DebugTools(this) : null;
   }
 
   update(_time: number, delta: number): void {
+    this.debugTools?.update(delta / 1000); // FPS counter uses real frame time, also after game over
     if (this.gameOver) return;
 
     // 0. Frame time cap (50 ms).
@@ -75,11 +87,20 @@ export class GameScene extends Phaser.Scene {
     // 3. Player vs walls that are armed and not spent -> stun if not stunned/immune, then mark the wall spent.
     resolveWallStun(this.player, this.walls, this.collision);
 
-    // 4. Projectile spawning (base interval and speed until item 5); owed spawns are caught up.
-    let due = this.spawner.update(dt, PROJECTILE.baseInterval);
+    // 4. Difficulty from elapsed run time, then projectile spawning; owed spawns are caught up
+    //    (bounded by the Spawner's 1 ms guard). Speed is fixed at spawn: existing projectiles keep theirs.
+    this.elapsed += dt;
+    const interval = this.difficulty.spawnInterval(this.elapsed);
+    const speed = PROJECTILE.baseSpeed * this.difficulty.speedMultiplier(this.elapsed);
+    let due = this.spawner.update(dt, interval);
     while (due) {
-      this.projectiles.push(this.spawner.spawn(this.player.position, PROJECTILE.baseSpeed, this.rng));
-      due = this.spawner.update(0, PROJECTILE.baseInterval);
+      this.projectiles.push(this.spawner.spawn(this.player.position, speed, this.rng));
+      due = this.spawner.update(0, interval);
+    }
+    //    Dev builds only: a pending P burst (100 per press) through the normal Spawner.spawn.
+    const burst = this.debugTools?.takeBurst() ?? 0;
+    for (let i = 0; i < burst; i++) {
+      this.projectiles.push(this.spawner.spawn(this.player.position, speed, this.rng));
     }
     //    Wall spawning (ring centered on the player, no rng), wall lifetime, remove expired walls (F5).
     if (this.wallSpawner.update(dt)) {

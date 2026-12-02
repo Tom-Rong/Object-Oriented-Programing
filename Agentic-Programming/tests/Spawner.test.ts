@@ -55,12 +55,63 @@ describe('Spawner timing (interval in ms, doc 2.3 v6)', () => {
     expect(s.update(0.6, BASE)).toBe(true);
   });
 
-  it('uses the interval passed in (e.g. 250 ms) and ignores dt <= 0 and interval <= 0', () => {
+  it('uses the interval passed in (e.g. 250 ms) and ignores dt <= 0', () => {
     const s = new Spawner();
     expect(s.update(0.25, 250)).toBe(true);
     expect(s.update(-5, 250)).toBe(false);
-    expect(s.update(1, 0)).toBe(false);
-    expect(s.update(0, -100)).toBe(false);
+    expect(s.update(0, 250)).toBe(false);
+  });
+});
+
+/** Runs one frame plus the dt = 0 catch-up loop (as GameScene does) and counts the spawns. */
+function spawnsInFrame(s: Spawner, dt: number, interval: number, limit = 10000): number {
+  let n = 0;
+  let due = s.update(dt, interval);
+  while (due) {
+    n++;
+    if (n > limit) throw new Error('catch-up loop did not terminate');
+    due = s.update(0, interval);
+  }
+  return n;
+}
+
+describe('Spawner guard: intervals below 1 ms count as 1 ms (doc 2.3 v8, V9)', () => {
+  it('a 0.05 s frame at exactly 1 ms owes 50 spawns, and the loop ends', () => {
+    expect(spawnsInFrame(new Spawner(), 0.05, 1)).toBe(50);
+  });
+
+  it.each([0.5, 0.001, 1e-12, 0, -100, Number.NaN, -Infinity])(
+    'interval %s ms behaves like 1 ms: 50 spawns in a 0.05 s frame, loop terminates',
+    (interval) => {
+      expect(spawnsInFrame(new Spawner(), 0.05, interval)).toBe(50);
+    },
+  );
+
+  it('never more than 50 spawns per 0.05 s frame over many frames with a tiny interval', () => {
+    const s = new Spawner();
+    let total = 0;
+    for (let i = 0; i < 200; i++) {
+      const n = spawnsInFrame(s, 0.05, 0);
+      expect(n).toBeLessThanOrEqual(50);
+      total += n;
+    }
+    expect(total).toBe(10000); // 200 frames x 50, no lost or extra spawns
+  });
+
+  it('leftover time from a normal interval does not push a tiny-interval frame above 50', () => {
+    const s = new Spawner();
+    expect(s.update(0.999, 1000)).toBe(false); // 0.999 s leftover
+    // Switching to the guard: 0.999 s owed + 0.05 s; one frame of the catch-up loop still ends.
+    const n = spawnsInFrame(s, 0.05, 0);
+    expect(n).toBe(1049);
+    expect(spawnsInFrame(s, 0.05, 0)).toBeLessThanOrEqual(50);
+  });
+
+  it('intervals at or above 1 ms are used as given (250 ms floor -> 4 per second)', () => {
+    const s = new Spawner();
+    let count = 0;
+    for (let i = 0; i < 20; i++) count += spawnsInFrame(s, 0.05, 250);
+    expect(count).toBe(4);
   });
 });
 

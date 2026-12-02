@@ -28,7 +28,7 @@ export const WALL = {
   max: 1,              // walls alive at once (v4: one at a time)
 } as const;
 
-/** Projectile rules (doc 2.3, v6). Base values only until item 5 (DifficultyManager). */
+/** Projectile rules (doc 2.3, v6). Interval and speed are scaled by DifficultyManager (v8). */
 export const PROJECTILE = {
   radius: 6,             // px
   baseSpeed: 180,        // px/s
@@ -39,4 +39,23 @@ export const PROJECTILE = {
 /** Frame time cap (doc 2.3 v6, 3.5 step 0): dt passed to core is at most 0.05 s. */
 export const FRAME = {
   maxDt: 0.05,           // s
+} as const;
+
+/**
+ * Difficulty step (doc 2.3 "Difficulty step", "Difficulty details (v8)"):
+ * level = floor(elapsed / 10) with a 1e-9 s tolerance; interval = max(250, 1000 * 0.9^level) ms;
+ * speed multiplier = min(2.5, 1.1^level).
+ */
+export const DIFFICULTY = {
+  stepSeconds: 10,         // s per level
+  tolerance: 1e-9,         // s, so 10.0 s (as a float sum) counts as level 1
+  intervalFactor: 0.9,     // spawn interval x 0.9 per level
+  minInterval: 250,        // ms, interval floor (reached at level 14 / 140 s)
+  speedFactor: 1.1,        // projectile speed x 1.1 per level
+  maxSpeedMultiplier: 2.5, // cap (reached at level 10 / 100 s, 450 px/s)
+} as const;
+
+/** Spawner guard (doc 2.3 "Spawner guard (v8)"): intervals below 1 ms are treated as 1 ms. */
+export const SPAWNER = {
+  minInterval: 1,          // ms
 } as const;

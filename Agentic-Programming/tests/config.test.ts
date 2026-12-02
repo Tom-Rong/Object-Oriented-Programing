@@ -1,4 +1,4 @@
-import { ARENA, FRAME, PLAYER, PROJECTILE, STUN, WALL } from '../src/core/config';
+import { ARENA, DIFFICULTY, FRAME, PLAYER, PROJECTILE, SPAWNER, STUN, WALL } from '../src/core/config';
 
 // The doc's literal numbers are asserted here once; other tests derive from the config.
 describe('config (doc v7)', () => {
@@ -46,5 +46,16 @@ describe('config (doc v7)', () => {
 
   it('frame time cap 0.05 s (doc 2.3 v6)', () => {
     expect(FRAME.maxDt).toBe(0.05);
+  });
+
+  it('difficulty: 10 s step (1e-9 s tolerance), x0.9 interval floor 250 ms, x1.1 speed cap 2.5 (doc 2.3 v8)', () => {
+    expect(DIFFICULTY).toEqual({
+      stepSeconds: 10, tolerance: 1e-9, intervalFactor: 0.9, minInterval: 250, speedFactor: 1.1, maxSpeedMultiplier: 2.5,
+    });
+  });
+
+  it('spawner guard: intervals below 1 ms count as 1 ms (doc 2.3 v8)', () => {
+    expect(SPAWNER.minInterval).toBe(1);
+    expect(FRAME.maxDt / (SPAWNER.minInterval / 1000)).toBeCloseTo(50, 9); // at most 50 spawns per frame
   });
 });

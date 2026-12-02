@@ -7,8 +7,9 @@
 | v3 | 2026-12-01 | Playtest feedback: arena enlarged to 1280 × 800 (scaled down to fit smaller windows, never above 1280 × 800), player speed raised to 320 px/s, start moved to the new center (640, 400) |
 | v4 | 2026-12-01 | Only one stun wall at a time: the spawner checks for a live wall before spawning and skips while one exists (was max 4, which could never be reached). Wall spawn check slowed from every 3.0 s to every 10.0 s for now. Stun no longer pushes the player: they are frozen in place, and `applyStun(wall)` drops its `from` parameter |
 | v5 | 2026-12-01 | Each wall can stun the player only once (`StunWall.spent`). Wall lifetime cut from 8.0 s to 4.0 s. Frame step 3 now says "not stunned or immune" and is done by the `resolveWallStun` function |
-| v6 | 2026-12-01 | Pre-item-4 decisions (defaults chosen by Claude while the architect was away; to be confirmed): frame time capped at 50 ms; swept test uses both start and end positions of player and projectile; interim game-over screen inside GameScene until item 7; projectiles use base values until item 5; projectiles are lethal even while stunned or immune; spawn point uniform along the whole border (architect: "spawn from anywhere along the sides"); first projectile at 1.0 s; zero-length aim falls back to the arena center |
-| v7 | 2026-12-01 | Architect: the stun wall is now a **ring (cage) centered on the player** instead of a square beside them (inspired by Veigar's "Event Horizon" cage). Touching the ring stuns. Ring radius 150 px, band 8 px wide, with a quick 0.3 s flashing warning before it can stun. The ring spawns exactly where the player stands, so `WallSpawner.spawn` no longer needs `rng`, an arena-fit check or retries. New `ring` bounds kind and `CollisionSystem.circleRing`. Interval (10 s), lifetime (4 s), one at a time, once per wall and freeze-in-place are unchanged. Architect follow-up: "flash a warning very quickly, the size should be a bit larger" (radius 120 → 150, warning 0.3 s). Still to be confirmed: band width, ring may extend past the arena edge |
+| v6 | 2026-12-01 | Pre-item-4 decisions (defaults chosen by Claude while the architect was away; confirmed by the architect): frame time capped at 50 ms; swept test uses both start and end positions of player and projectile; interim game-over screen inside GameScene until item 7; projectiles use base values until item 5; projectiles are lethal even while stunned or immune; spawn point uniform along the whole border (architect: "spawn from anywhere along the sides"); first projectile at 1.0 s; zero-length aim falls back to the arena center |
+| v7 | 2026-12-01 | Architect: the stun wall is now a **ring (cage) centered on the player** instead of a square beside them (inspired by Veigar's "Event Horizon" cage). Touching the ring stuns. Ring radius 150 px, band 8 px wide, with a quick 0.3 s flashing warning before it can stun. The ring spawns exactly where the player stands, so `WallSpawner.spawn` no longer needs `rng`, an arena-fit check or retries. New `ring` bounds kind and `CollisionSystem.circleRing`. Interval (10 s), lifetime (4 s), one at a time, once per wall and freeze-in-place are unchanged. Architect follow-up: "flash a warning very quickly, the size should be a bit larger" (radius 120 → 150, warning 0.3 s). Band width and ring past the arena edge confirmed by the architect after a play-through |
+| v8 | 2026-12-01 | Item 5 details (defaults chosen by Claude, confirmed by the architect): difficulty is a step function of run time (`level = floor(elapsed / 10)`), applied to projectiles at spawn time only; `Spawner` treats intervals below 1 ms as 1 ms so the catch-up loop is bounded; dev-only `DebugTools` (P key: 100 projectiles; FPS counter bottom-left) |
 
 > This document is the **single source of truth** for every agent (Developer, Evaluator, Tester).
 > Agents must read it before each task. If the code and this document disagree, the document wins
@@ -88,6 +89,8 @@ While **stunned**, all movement and dash input is ignored.
 | Projectiles vs stun | Projectiles are lethal at all times, including while the player is stunned or immune (immunity only applies to walls) |
 | Frame time cap | `dt` passed to core is capped at **0.05 s** (50 ms) in GameScene. Longer frames (tab switch, hitch) run as 0.05 s, so the game slows down instead of jumping |
 | Difficulty step | Every 10 s: spawn interval × 0.9 (floor 250 ms), projectile speed × 1.1 (cap 2.5 × base) |
+| Difficulty details (v8) | `elapsed` = seconds since the run started (sum of capped `dt`, kept by GameScene, reset on restart). `level = floor(elapsed / 10)` (with a 1e-9 s tolerance so 10.0 s counts as level 1). `spawnInterval = max(250, 1000 × 0.9^level)` ms; `speedMultiplier = min(2.5, 1.1^level)`. Level 0 for 0–10 s gives the base values; negative or NaN `elapsed` also counts as level 0. The speed cap is reached at level 10 (100 s, 450 px/s) and the interval floor at level 14 (140 s). A projectile's speed is fixed when it spawns; existing projectiles do not speed up. The new interval applies to the spawner's next check (leftover time is kept) |
+| Spawner guard (v8) | `Spawner.update` treats any interval below 1 ms as 1 ms, so the `dt = 0` catch-up loop always ends: at most one spawn per 1 ms of accumulated time (50 per 0.05 s frame, plus any leftover from the previous interval). 0, negative and NaN intervals also count as 1 ms. Not reachable in normal play (floor 250 ms) |
 | Score | Survival time in seconds |
 
 ### 2.4 Player start and stun wall (ring cage) spawning (v7)
@@ -180,11 +183,12 @@ export interface IStunning { readonly stunDuration: number; }      // seconds
 | `resolveProjectileHit` (function) | core/projectileSteps.ts | Frame step 6: swept player-vs-projectile check; on a hit sets `player.alive = false` and returns the projectile |
 | `resolveWallStun` (function) | core/wallStun.ts | Frame step 3: finds the first armed, non-spent wall touching a stunnable player, stuns the player, and marks that wall spent |
 | `WallSpawner` | core/WallSpawner.ts | Decides when to spawn a stun wall (ring) and creates it centered on the player (2.4) |
-| `DifficultyManager` | core/DifficultyManager.ts | Turns elapsed time into a spawn interval and a speed multiplier |
+| `DifficultyManager` | core/DifficultyManager.ts | Turns elapsed time into a spawn interval and a speed multiplier (pure, no state; see 2.3 Difficulty details) |
 | `CollisionSystem` | core/CollisionSystem.ts | Geometry tests (circle–circle, circle–rect, circle–ring, swept) and reporting of hits |
 | `ScoreManager` | core/ScoreManager.ts | Tracks survival time and loads/saves the high score through an injected `IStorage` |
 | `InputHandler` | game/InputHandler.ts | Converts Phaser pointer/keyboard events into `move(target)` and `dash(cursor)` commands |
 | `Renderer` | game/Renderer.ts | Draws the entities as shapes |
+| `DebugTools` | game/DebugTools.ts | Dev builds only (`import.meta.env.DEV`): FPS counter text in the bottom-left corner (from `game.loop.actualFps`, refreshed every 0.25 s) and the **P** key, which asks GameScene to spawn 100 projectiles at once through the normal `Spawner.spawn` with the current speed (one burst per key press; held-key repeats ignored). Burst projectiles aim at the player like normal spawns and do not change the Spawner timer. Presses during the game-over screen are discarded (only the effect matters: they never spawn anything). The FPS refresh uses real (uncapped) frame time. Created by GameScene only in dev builds, so production builds have neither |
 | `HUD` | game/HUD.ts | Draws the time, the high score, and the dash cooldown |
 | `MenuScene` / `GameScene` / `GameOverScene` | game/scenes/*.ts | Scene flow and the wiring of core objects to Phaser |
 
@@ -254,7 +258,7 @@ flowchart LR
 2. `player.update(dt)`: stun timers, then movement, then clamp to arena.
 3. `resolveWallStun(player, walls, collision)`: check player vs walls that are armed and not spent → if the player is not stunned or immune, `player.applyStun(wall)`;
    if that returns true, `wall.markSpent()`.
-4. `difficulty` → interval and multiplier. `spawner.update` → spawn projectiles if due.
+4. `elapsed += dt`; `difficulty.spawnInterval(elapsed)` and `difficulty.speedMultiplier(elapsed)` → `spawner.update(dt, interval)` → spawn projectiles if due at `PROJECTILE.baseSpeed × multiplier` (dev builds: a pending P burst of 100 is spawned here too).
    `wallSpawner.update` → if due, `wallSpawner.spawn(player.position, walls)` (a ring centered on the player, or null while one is alive). `wall.update(dt)` for each
    wall; remove expired walls.
 5. `updateProjectiles(projectiles, dt, arena)`: move each projectile and keep only those inside the arena + margin.
@@ -308,9 +312,9 @@ that responsibility needs**. This is SRP and ISP applied to the agents themselve
 | V6 | Stun: 1.0 s stun, frozen in place (position unchanged by the stun), 1.5 s immunity, each wall stuns at most once, no stun-lock (F4) | Unit test |
 | V7 | Projectiles are removed outside the arena + 20 px, and walls are removed after 4 s (F5) | Unit test |
 | V13 | Wall spawning: every 10 s, a ring centered on the player's position (radius 150, band 8), only one wall at a time; no stun during the 0.3 s warning; touching the band from inside or outside stuns, the open inside does not (2.4) | Unit test |
-| V14 | F2: with 100 projectiles on screen the game stays at ≥ ~50 fps. Dev builds only: pressing **P** spawns 100 projectiles at once, and an FPS counter is shown in a corner (both hidden in production builds, `import.meta.env.DEV`) | Human, using the debug key; the result is written in the tester log |
+| V14 | F2: with 100 projectiles on screen the game stays at ≥ ~50 fps. Dev builds only: pressing **P** spawns 100 projectiles at once, and an FPS counter is shown in a corner (both hidden in production builds, `import.meta.env.DEV`) | Human, using the debug key; the result is written in the tester log. Item 5: architect reports the fps with a P burst is fine |
 | V8 | A fast projectile cannot tunnel through the player (F3) | Unit test with a swept check |
-| V9 | Difficulty: interval floor 250 ms, speed cap 2.5× | Unit test |
+| V9 | Difficulty: base values for 0–10 s, × 0.9 / × 1.1 per 10 s step, interval floor 250 ms, speed cap 2.5×, existing projectiles keep their speed; Spawner guard for tiny intervals (2.3) | Unit test |
 | V10 | High score persists through the `IStorage` mock and in the browser | Unit test + manual |
 | V11 | The player stays inside the arena (F6) | Unit test |
 | V12 | Manual play-through: all controls work, game over works, restart works | Human |
