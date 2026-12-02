@@ -1,0 +1,290 @@
+# Dodge Arena — Development Document
+
+| Version | Date | Summary |
+|---|---|---|
+| v1 | 2026-12-01 | Initial purpose, design, class/UML design, agent specifications, validation plan |
+
+> This document is the **single source of truth** for every agent (Developer, Evaluator, Tester).
+> Agents must read it before each task. If the code and this document disagree, the document wins
+> until the human architect revises it.
+
+---
+
+## 1. Purpose
+
+**Dodge Arena** is an original single-screen, top-down browser survival game written in
+**TypeScript** with the **Phaser 3** game framework.
+
+The player controls a character drawn from simple shapes. They **right-click** to move it and
+press **Space** to dash. Projectiles fly in from the edges of the arena and **one hit ends the
+game**. **Stun walls** placed around the map freeze the player for a moment if touched, which
+leaves them exposed. The goal is to **survive as long as possible**. The game gets harder over
+time, and the best time is saved as a high score.
+
+### Why this project
+- It has a natural **class hierarchy** (Entity → Player / Hazard → Projectile / StunWall), which
+  shows inheritance.
+- Each mechanic (movement, dash, stun, spawning, difficulty, collision, score) splits cleanly into
+  its own class, which shows the **Single Responsibility Principle**.
+- The capabilities (updatable, collidable, movable, lethal, stunning) split into small
+  interfaces, which shows the **Interface Segregation Principle**.
+
+### References and inspiration
+- Phaser 3 examples: https://phaser.io/examples
+- Phaser 3 API docs: https://docs.phaser.io/api-documentation/api-documentation
+- "Bullet-dodge" / survival arena genre: avoid projectiles to survive for the longest time.
+- Click-to-move control scheme from top-down MOBA-style games (right-click sets a destination).
+- Vite + TypeScript: https://vite.dev/guide/
+- Vitest: https://vitest.dev/
+
+---
+
+## 2. Design
+
+### 2.1 Inputs
+| Input | Effect |
+|---|---|
+| Right mouse button (click or hold) | Sets the player's move target to the cursor position. The browser context menu is disabled on the canvas. |
+| Space key | Dash 150 px toward the current cursor position (3 s cooldown). |
+| Left click on Menu / Game Over screen | Start or restart a run. |
+
+While **stunned**, all movement and dash input is ignored.
+
+### 2.2 Outputs
+- A 960×640 canvas showing the arena, walls, player, and projectiles.
+- A HUD with the survival time (seconds, 1 decimal), the high score, and the dash cooldown indicator.
+- A Game Over screen with the final time, the high score, and a "click to restart" prompt.
+- The high score persisted in `localStorage` under the key `dodgeArena.highScore`.
+
+### 2.3 Game rules (exact values)
+| Rule | Value |
+|---|---|
+| Arena size | 960 × 640 px, single screen, no camera scrolling |
+| Player shape / radius | Circle, radius 14 px |
+| Player speed | 200 px/s, straight line to target, stops when within 2 px of the target |
+| Arena bounds | Player position is clamped inside the arena |
+| Dash distance / cooldown | 150 px toward the cursor, instantaneous, 3.0 s cooldown |
+| Stun walls | Fixed layout of 4–6 axis-aligned rectangles (see 2.4) |
+| Stun on contact | Player stops and loses its target, stunned 1.0 s, pushed 10 px away from the wall |
+| Stun immunity | 1.5 s after a stun ends, walls cannot stun again (the player passes over them) |
+| Dash into wall | The dash is cut short at the wall and the player is stunned |
+| Projectile shape / radius | Circle, radius 6 px |
+| Projectile base speed | 180 px/s |
+| Projectile spawn | Random point on a random arena edge, aimed at the player's position **at spawn time**, then straight line |
+| Projectile vs walls | Projectiles pass over walls |
+| Projectile cleanup | Destroyed once fully outside the arena (plus 20 px margin) |
+| Projectile hit | Any player–projectile overlap = game over |
+| Base spawn interval | 1000 ms |
+| Difficulty step | Every 10 s: spawn interval × 0.9 (floor 250 ms), projectile speed × 1.1 (cap 2.5 × base) |
+| Score | Survival time in seconds |
+
+### 2.4 Wall layout (v1)
+| Wall | x | y | width | height |
+|---|---|---|---|---|
+| W1 | 200 | 140 | 160 | 24 |
+| W2 | 600 | 140 | 24 | 160 |
+| W3 | 300 | 420 | 24 | 140 |
+| W4 | 620 | 470 | 180 | 24 |
+| W5 | 440 | 290 | 80 | 60 |
+
+The player starts at the arena center (480, 320). **Note:** this overlaps W5 and must be resolved
+by the human architect before the walls are implemented (flagged for v2).
+
+### 2.5 Priorities (highest first)
+1. **Correct collision.** A projectile must never pass through the player undetected.
+2. **Responsive controls.** Right-click movement must react on the next frame.
+3. **Stability.** No crashes, no freezes, and no unbounded growth in the number of objects.
+4. **Fair difficulty.** The ramp respects its floor and cap, and the game stays playable at the cap.
+5. **Visual polish.** Shapes, HUD, and stun/dash feedback. Comes last.
+
+### 2.6 Failure conditions (must be avoided at all costs)
+- **F1:** The game crashes, throws an uncaught error, or freezes.
+- **F2:** Frame rate below ~50 fps with 100 active projectiles.
+- **F3:** A projectile overlaps the player without ending the game (tunneling). The collision
+  check must account for movement per frame (sub-step or swept test when movement per frame >
+  player radius).
+- **F4:** Stun-lock. The player is stunned again immediately after a stun ends.
+- **F5:** Unbounded objects. Projectiles that leave the arena are not destroyed.
+- **F6:** The player leaves the arena bounds.
+- **F7:** Core game logic depends on Phaser (it would then be untestable). See 2.7.
+
+### 2.7 Architecture rule
+- `src/core/` contains **pure TypeScript** game logic with **no Phaser imports**. Everything
+  there is unit-tested with Vitest.
+- `src/game/` contains Phaser scenes and adapters that read input, call the core classes, and
+  draw the results.
+- Time is passed in explicitly (`dt` in seconds). Core classes never read the clock themselves.
+- Randomness is passed in (`rng: () => number`) so it can be tested with fixed values.
+
+---
+
+## 3. Class design
+
+### 3.1 Interfaces (`src/core/interfaces.ts`): Interface Segregation
+Each interface describes **one capability**. A class implements only the ones it needs.
+
+```ts
+export interface Vec2 { x: number; y: number; }
+
+export type Bounds =
+  | { kind: 'circle'; x: number; y: number; r: number }
+  | { kind: 'rect'; x: number; y: number; w: number; h: number };
+
+export interface IUpdatable { update(dt: number): void; }          // dt in seconds
+export interface ICollidable { getBounds(): Bounds; }
+export interface IMovable { setTarget(p: Vec2): void; stop(): void; }
+export interface ILethal { readonly lethal: true; }                // touching it ends the game
+export interface IStunning { readonly stunDuration: number; }      // seconds
+```
+
+### 3.2 Classes: Single Responsibility
+| Class | File | Responsibility (one only) |
+|---|---|---|
+| `Entity` (abstract) | core/Entity.ts | Holds a unique `id` and a `position` |
+| `Player` | core/Player.ts | Holds the player's state (alive, stunned, position, target) and delegates to its components |
+| `Hazard` (abstract) | core/Hazard.ts | Base class for things that harm the player |
+| `Projectile` | core/Projectile.ts | Moves in a straight line with a fixed velocity |
+| `StunWall` | core/StunWall.ts | A static rectangle that stuns |
+| `MovementController` | core/MovementController.ts | Computes the next position toward a target at a given speed |
+| `DashAbility` | core/DashAbility.ts | Tracks the dash cooldown and computes the dash end point |
+| `StunStatus` | core/StunStatus.ts | Tracks the stun timer and the immunity timer |
+| `Spawner` | core/Spawner.ts | Decides when to spawn, picks an edge point, and computes the aim velocity |
+| `DifficultyManager` | core/DifficultyManager.ts | Turns elapsed time into a spawn interval and a speed multiplier |
+| `CollisionSystem` | core/CollisionSystem.ts | Geometry tests (circle–circle, circle–rect, swept) and reporting of hits |
+| `ScoreManager` | core/ScoreManager.ts | Tracks survival time and loads/saves the high score through an injected `IStorage` |
+| `InputHandler` | game/InputHandler.ts | Converts Phaser pointer/keyboard events into `move(target)` and `dash(cursor)` commands |
+| `Renderer` | game/Renderer.ts | Draws the entities as shapes |
+| `HUD` | game/HUD.ts | Draws the time, the high score, and the dash cooldown |
+| `MenuScene` / `GameScene` / `GameOverScene` | game/scenes/*.ts | Scene flow and the wiring of core objects to Phaser |
+
+### 3.3 Class diagram
+
+```mermaid
+classDiagram
+    class IUpdatable { <<interface>> +update(dt) }
+    class ICollidable { <<interface>> +getBounds() Bounds }
+    class IMovable { <<interface>> +setTarget(p) +stop() }
+    class ILethal { <<interface>> +lethal: true }
+    class IStunning { <<interface>> +stunDuration: number }
+
+    class Entity { <<abstract>> +id: number +position: Vec2 }
+    class Player { +radius +alive +setTarget(p) +stop() +dash(cursor, walls) +applyStun(wall, from) +update(dt) +getBounds() }
+    class Hazard { <<abstract>> +getBounds() }
+    class Projectile { +velocity: Vec2 +radius +update(dt) +isOutside(arena) }
+    class StunWall { +w +h +stunDuration }
+
+    class MovementController { +speed +step(from, target, dt) Vec2 }
+    class DashAbility { +distance +cooldown +remaining +canDash() +use(from, cursor) Vec2 +update(dt) }
+    class StunStatus { +isStunned() +isImmune() +stun(duration) +update(dt) }
+    class Spawner { +update(dt, interval) bool +spawn(target, speed, rng) Projectile }
+    class DifficultyManager { +spawnInterval(elapsed) +speedMultiplier(elapsed) }
+    class CollisionSystem { +circleCircle(a,b) +circleRect(c,r) +sweptCircleCircle(a, prev, b) }
+    class ScoreManager { +time +update(dt) +high +commit() }
+
+    Entity <|-- Player
+    Entity <|-- Hazard
+    Hazard <|-- Projectile
+    Hazard <|-- StunWall
+    IUpdatable <|.. Player
+    ICollidable <|.. Player
+    IMovable <|.. Player
+    ICollidable <|.. Hazard
+    IUpdatable <|.. Projectile
+    ILethal <|.. Projectile
+    IStunning <|.. StunWall
+    Player *-- MovementController
+    Player *-- DashAbility
+    Player *-- StunStatus
+```
+
+### 3.4 Use cases
+
+```mermaid
+flowchart LR
+    U((Player / User))
+    U --> UC1[Start run]
+    U --> UC2[Right-click to move]
+    U --> UC3[Dash with Space]
+    U --> UC4[Restart after Game Over]
+    UC2 --> UC5[Touch stun wall → stunned]
+    UC3 --> UC5
+    S((Game system)) --> UC6[Spawn projectiles]
+    S --> UC7[Increase difficulty]
+    S --> UC8[Detect hit → Game Over]
+    S --> UC9[Save high score]
+```
+
+### 3.5 Frame update order (GameScene.update)
+1. Read input → `player.setTarget` / `player.dash` (ignored while stunned).
+2. `player.update(dt)`: stun timers, then movement, then clamp to arena.
+3. Check player vs walls → `player.applyStun` if not immune.
+4. `difficulty` → interval and multiplier. `spawner.update` → spawn projectiles if due.
+5. `projectile.update(dt)` for each projectile. Remove the ones outside the arena.
+6. Swept check of player vs projectiles → on hit: `score.commit()`, go to GameOverScene.
+7. `score.update(dt)`, `renderer.draw()`, `hud.draw()`.
+
+---
+
+## 4. Methods of execution and validation: programmer in the loop
+
+### 4.1 Pipeline
+
+```
+          ┌──────────────────────── FAIL ───────────────────────┐
+          ▼                                                     │
+Human assigns task ─► Developer ─► Evaluator ◄──► Tester ─► Human review ─► git commit
+                          ▲            │ FAIL                    │
+                          └────────────┘                         └─► revise this doc if a gap is found
+```
+
+1. The **human architect** picks one feature from Section 5 and assigns it.
+2. The **Developer** states its plan, implements the feature and its tests, and writes a report.
+3. The **Evaluator** checks the change against this document. FAIL → back to the Developer.
+4. The **Tester** builds, runs the tests, and checks the validation criteria. FAIL → back to the Developer.
+5. The **human** plays the game, takes screenshots, commits, and updates this document if
+   the work showed missing or wrong design decisions.
+
+Each agent writes its report to `logs/NN-<feature>-<agent>.md`
+(for example `logs/03-movement-evaluator.md`).
+
+### 4.2 Agent specifications
+The agents are defined in `.claude/agents/`. Each has **one responsibility** and **only the tools
+that responsibility needs**. This is SRP and ISP applied to the agents themselves.
+
+| Agent | Responsibility | Tools | May edit source code? | Output |
+|---|---|---|---|---|
+| **developer** | Implement exactly one feature or class as specified here, with its unit tests | Read, Write, Edit, Glob, Grep, Bash | Yes | Plan, changed files mapped to doc sections, log file |
+| **evaluator** | Verify the code matches this document: SRP, ISP, UML signatures, rules in 2.3, failure conditions in 2.6, architecture rule 2.7 | Read, Glob, Grep, Bash (read-only commands) | No (only its log file) | PASS/FAIL with file:line reasons |
+| **tester** | Build, run the unit tests, and check every validation criterion in 4.3 that applies to the feature | Read, Glob, Grep, Bash | No (only its log file) | PASS/FAIL per criterion, bug list |
+
+### 4.3 Validation criteria
+| ID | Criterion | How it is checked |
+|---|---|---|
+| V1 | `npm run build` succeeds with zero TypeScript errors | Tester |
+| V2 | `npm test` passes, and every `src/core` class has tests | Tester |
+| V3 | No file in `src/core` imports `phaser` | Evaluator (`grep`) |
+| V4 | Movement: reaches the target at 200 px/s and stops within 2 px | Unit test |
+| V5 | Dash: moves 150 px toward the cursor, then blocked for 3 s | Unit test |
+| V6 | Stun: 1.0 s stun, 10 px pushback, 1.5 s immunity, no stun-lock (F4) | Unit test |
+| V7 | Projectiles are removed outside the arena + 20 px (F5) | Unit test |
+| V8 | A fast projectile cannot tunnel through the player (F3) | Unit test with a swept check |
+| V9 | Difficulty: interval floor 250 ms, speed cap 2.5× | Unit test |
+| V10 | High score persists through the `IStorage` mock and in the browser | Unit test + manual |
+| V11 | The player stays inside the arena (F6) | Unit test |
+| V12 | Manual play-through: all controls work, game over works, restart works | Human |
+
+---
+
+## 5. Feature backlog (implementation order)
+1. Project setup: Vite + TypeScript + Phaser + Vitest, empty arena scene.
+2. `Entity`, interfaces, `MovementController`, `Player` + right-click movement.
+3. `StunWall`, `StunStatus`, wall collision and stun.
+4. `Projectile`, `Spawner`, `CollisionSystem`, game over.
+5. `DifficultyManager`.
+6. `DashAbility`.
+7. `ScoreManager`, `HUD`, Menu and Game Over scenes.
+
+## 6. Open questions (to be resolved in later revisions)
+- Player start position overlaps wall W5 (section 2.4).
+- Should the dash also give brief invulnerability to projectiles? (v1: **no**.)
+- Should a held right button keep updating the target? (v1: **yes**.)
