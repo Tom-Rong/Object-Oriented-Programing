@@ -5,8 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Dodge Arena</title>
     <style>
-      html, body { margin: 0; height: 100%; background: #111318; }
-      body { display: flex; align-items: center; justify-content: center; }
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #111318; }
+      /* Phaser Scale.FIT sizes the canvas to this parent, so it must fill the window. */
+      #game { width: 100vw; height: 100vh; }
     </style>
   </head>
   <body>

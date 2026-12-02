@@ -8,5 +8,11 @@ new Phaser.Game({
   width: ARENA.width,
   height: ARENA.height,
   backgroundColor: '#111318',
+  // Doc 2.2/2.3 (v3): scale the 1280x800 canvas to fit the window, keep aspect ratio, centered.
+  // Game/world coordinates stay 1280x800; Phaser maps pointer.worldX/worldY through the scale.
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH,
+  },
   scene: [GameScene],
 });

@@ -1,17 +1,23 @@
 import { MovementController } from '../src/core/MovementController';
+import { PLAYER } from '../src/core/config';
 
 describe('MovementController (doc 2.3, V4)', () => {
   const mc = new MovementController();
+  const v = PLAYER.speed;
 
-  it('defaults to 200 px/s and 2 px stop distance', () => {
-    expect(mc.speed).toBe(200);
+  it('defaults to 320 px/s and 2 px stop distance', () => {
+    expect(mc.speed).toBe(320);
+    expect(mc.speed).toBe(PLAYER.speed);
     expect(mc.stopDistance).toBe(2);
   });
 
   it('moves speed * dt in a straight line toward the target', () => {
-    const p = mc.step({ x: 0, y: 0 }, { x: 300, y: 400 }, 0.5); // 100 px along a 3-4-5 line
-    expect(p.x).toBeCloseTo(60);
-    expect(p.y).toBeCloseTo(80);
+    const dt = 0.25; // 80 px along a 3-4-5 line
+    const travel = v * dt;
+    const p = mc.step({ x: 0, y: 0 }, { x: 300, y: 400 }, dt);
+    expect(p.x).toBeCloseTo(0.6 * travel);
+    expect(p.y).toBeCloseTo(0.8 * travel);
+    expect(Math.hypot(p.x, p.y)).toBeCloseTo(travel);
   });
 
   it('never overshoots the target', () => {

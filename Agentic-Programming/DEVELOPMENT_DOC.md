@@ -4,6 +4,7 @@
 |---|---|---|
 | v1 | 2026-12-01 | Initial purpose, design, class/UML design, agent specifications, validation plan |
 | v2 | 2026-12-01 | Player starts at arena center. Fixed wall layout replaced by stun walls that spawn on a timer at random points on a ring around the player; added `WallSpawner` |
+| v3 | 2026-12-01 | Playtest feedback: arena enlarged to 1280 × 800 (scaled down to fit smaller windows, never above 1280 × 800), player speed raised to 320 px/s, start moved to the new center (640, 400) |
 
 > This document is the **single source of truth** for every agent (Developer, Evaluator, Tester).
 > Agents must read it before each task. If the code and this document disagree, the document wins
@@ -52,7 +53,8 @@ time, and the best time is saved as a high score.
 While **stunned**, all movement and dash input is ignored.
 
 ### 2.2 Outputs
-- A 960×640 canvas showing the arena, walls, player, and projectiles.
+- A 1280×800 canvas, scaled down to fit the browser window while keeping its aspect ratio. It is
+  never scaled above 1280×800: on larger windows it stays at that size, centered. It shows the arena, walls, player, and projectiles.
 - A HUD with the survival time (seconds, 1 decimal), the high score, and the dash cooldown indicator.
 - A Game Over screen with the final time, the high score, and a "click to restart" prompt.
 - The high score persisted in `localStorage` under the key `dodgeArena.highScore`.
@@ -60,9 +62,9 @@ While **stunned**, all movement and dash input is ignored.
 ### 2.3 Game rules (exact values)
 | Rule | Value |
 |---|---|
-| Arena size | 960 × 640 px, single screen, no camera scrolling |
+| Arena size | 1280 × 800 px, single screen, no camera scrolling. The canvas is scaled down to fit the window (Phaser `Scale.FIT`, centered, max size 1280 × 800, so no upscaling) |
 | Player shape / radius | Circle, radius 14 px |
-| Player speed | 200 px/s, straight line to target, stops when within 2 px of the target |
+| Player speed | 320 px/s, straight line to target, stops when within 2 px of the target |
 | Arena bounds | Player position is clamped inside the arena |
 | Dash distance / cooldown | 150 px toward the cursor, instantaneous, 3.0 s cooldown |
 | Stun walls | Spawned over time on a ring around the player (see 2.4). No fixed walls |
@@ -79,13 +81,13 @@ While **stunned**, all movement and dash input is ignored.
 | Difficulty step | Every 10 s: spawn interval × 0.9 (floor 250 ms), projectile speed × 1.1 (cap 2.5 × base) |
 | Score | Survival time in seconds |
 
-### 2.4 Stun wall spawning (v2)
+### 2.4 Player start and stun wall spawning (v3)
 Stun walls are not placed by hand. They spawn on a timer, like projectiles, at a random point on a
 ring around the player's **current** position, so the player always has room to move.
 
 | Rule | Value |
 |---|---|
-| Player start | Arena center (480, 320), at the start of every run |
+| Player start | Arena center (640, 400), at the start of every run |
 | Wall shape | Axis-aligned square, 32 × 32 px |
 | Spawn interval | Every 3.0 s; the first wall spawns 3.0 s into the run |
 | Spawn position | Wall center at a random angle (`rng`), 120 px from the player's center |
@@ -276,7 +278,7 @@ that responsibility needs**. This is SRP and ISP applied to the agents themselve
 | V1 | `npm run build` succeeds with zero TypeScript errors | Tester |
 | V2 | `npm test` passes, and every `src/core` class has tests | Tester |
 | V3 | No file in `src/core` imports `phaser` | Evaluator (`grep`) |
-| V4 | Movement: reaches the target at 200 px/s and stops within 2 px | Unit test |
+| V4 | Movement: reaches the target at 320 px/s and stops within 2 px | Unit test |
 | V5 | Dash: moves 150 px toward the cursor, then blocked for 3 s | Unit test |
 | V6 | Stun: 1.0 s stun, 10 px pushback, 1.5 s immunity, no stun-lock (F4) | Unit test |
 | V7 | Projectiles are removed outside the arena + 20 px, and walls are removed after 8 s (F5) | Unit test |
