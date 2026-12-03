@@ -10,6 +10,7 @@
 | v6 | 2026-12-01 | Pre-item-4 decisions (defaults chosen by Claude while the architect was away; confirmed by the architect): frame time capped at 50 ms; swept test uses both start and end positions of player and projectile; interim game-over screen inside GameScene until item 7; projectiles use base values until item 5; projectiles are lethal even while stunned or immune; spawn point uniform along the whole border (architect: "spawn from anywhere along the sides"); first projectile at 1.0 s; zero-length aim falls back to the arena center |
 | v7 | 2026-12-01 | Architect: the stun wall is now a **ring (cage) centered on the player** instead of a square beside them (inspired by Veigar's "Event Horizon" cage). Touching the ring stuns. Ring radius 150 px, band 8 px wide, with a quick 0.3 s flashing warning before it can stun. The ring spawns exactly where the player stands, so `WallSpawner.spawn` no longer needs `rng`, an arena-fit check or retries. New `ring` bounds kind and `CollisionSystem.circleRing`. Interval (10 s), lifetime (4 s), one at a time, once per wall and freeze-in-place are unchanged. Architect follow-up: "flash a warning very quickly, the size should be a bit larger" (radius 120 → 150, warning 0.3 s). Band width and ring past the arena edge confirmed by the architect after a play-through |
 | v8 | 2026-12-01 | Item 5 details (defaults chosen by Claude, confirmed by the architect): difficulty is a step function of run time (`level = floor(elapsed / 10)`), applied to projectiles at spawn time only; `Spawner` treats intervals below 1 ms as 1 ms so the catch-up loop is bounded; dev-only `DebugTools` (P key: 100 projectiles; FPS counter bottom-left) |
+| v9 | 2026-12-02 | Item 6. Architect: the dash is now a **teleport (blink)**, modeled on Flash from League of Legends; `DashAbility` becomes `BlinkAbility`. Details (defaults chosen by Claude, confirmed by the architect): nothing between the start and the landing point matters (rings and projectiles are passed over), only the landing spot counts; a closer cursor gives a shorter blink; a blink clears the move target. Range stays 150 px (confirmed by the architect). Fix: hits are checked before off-screen projectiles are removed (`updateProjectiles` split into `moveProjectiles` and `removeOutsideProjectiles`). Right-click presses that start outside the canvas are ignored (2.1) |
 
 > This document is the **single source of truth** for every agent (Developer, Evaluator, Tester).
 > Agents must read it before each task. If the code and this document disagree, the document wins
@@ -23,7 +24,7 @@
 **TypeScript** with the **Phaser 3** game framework.
 
 The player controls a character drawn from simple shapes. They **right-click** to move it and
-press **Space** to dash. Projectiles fly in from the edges of the arena and **one hit ends the
+press **Space** to blink (teleport). Projectiles fly in from the edges of the arena and **one hit ends the
 game**. **Stun walls** keep appearing as a ring (cage) around the player and freeze them for a
 moment if they touch it, which leaves them exposed. The goal is to **survive as long as possible**. The game gets harder over
 time, and the best time is saved as a high score.
@@ -31,7 +32,7 @@ time, and the best time is saved as a high score.
 ### Why this project
 - It has a natural **class hierarchy** (Entity → Player / Hazard → Projectile / StunWall), which
   shows inheritance.
-- Each mechanic (movement, dash, stun, spawning, difficulty, collision, score) splits cleanly into
+- Each mechanic (movement, blink, stun, spawning, difficulty, collision, score) splits cleanly into
   its own class, which shows the **Single Responsibility Principle**.
 - The capabilities (updatable, collidable, movable, lethal, stunning) split into small
   interfaces, which shows the **Interface Segregation Principle**.
@@ -53,16 +54,16 @@ time, and the best time is saved as a high score.
 ### 2.1 Inputs
 | Input | Effect |
 |---|---|
-| Right mouse button (click or hold) | Sets the player's move target to the cursor position. The browser context menu is disabled on the canvas. |
-| Space key | Dash 150 px toward the current cursor position (3 s cooldown). |
+| Right mouse button (click or hold) | Sets the player's move target to the cursor position. The browser context menu is disabled on the canvas. Only presses that start over the canvas count (v9): a press that starts in the bars beside the canvas never moves the player, even if it is then dragged onto the canvas. A hold that started on the canvas keeps working when dragged off it (toward the last position on the canvas) and through a restart, until the button is released anywhere. |
+| Space key | Blink (teleport) toward the current cursor position, up to 150 px (3 s cooldown). |
 | Left click on Menu / Game Over screen | Start or restart a run. |
 
-While **stunned**, all movement and dash input is ignored.
+While **stunned**, all movement and blink input is ignored.
 
 ### 2.2 Outputs
 - A 1280×800 canvas, scaled down to fit the browser window while keeping its aspect ratio. It is
   never scaled above 1280×800: on larger windows it stays at that size, centered. It shows the arena, walls, player, and projectiles.
-- A HUD with the survival time (seconds, 1 decimal), the high score, and the dash cooldown indicator.
+- A HUD with the survival time (seconds, 1 decimal), the high score, and the blink cooldown indicator.
 - A Game Over screen with the final time, the high score, and a "click to restart" prompt.
 - The high score persisted in `localStorage` under the key `dodgeArena.highScore`.
 
@@ -73,18 +74,20 @@ While **stunned**, all movement and dash input is ignored.
 | Player shape / radius | Circle, radius 14 px |
 | Player speed | 320 px/s, straight line to target, stops when within 2 px of the target |
 | Arena bounds | Player position is clamped inside the arena |
-| Dash distance / cooldown | 150 px toward the cursor, instantaneous, 3.0 s cooldown |
+| Blink range / cooldown | Up to 150 px toward the cursor, instantaneous, 3.0 s cooldown |
 | Stun walls | A ring (cage) spawned over time, centered on the player (see 2.4). No fixed walls |
 | Stun on contact | Player is frozen in place where it touched the ring (no pushback) and loses its target, stunned 1.0 s. It may still overlap the ring; the immunity below and the ring being spent (2.4) let it walk out |
 | Stun immunity | 1.5 s after a stun ends, walls cannot stun again (the player passes over them) |
-| Dash into wall | The dash is cut short at the wall and the player is stunned |
+| Blink details (v9) | If the cursor is within 150 px the player lands exactly on the cursor, otherwise 150 px toward it; the landing point is then clamped to the arena per axis (like movement). Ignored, with no cooldown used, while stunned, dead, on cooldown, or when the cursor is exactly on the player or not a finite number. A clamped blink still uses the cooldown. Until the game has received its first pointer event (move, button, wheel or touch) **over the canvas** since the page loaded (a click in the bars beside the canvas does not count), the cursor position is unknown and Space does nothing (no cooldown used); a restart does not reset this. One blink per key press (key repeat ignored, presses not buffered). The blink clears the move target (a held right button sets it again next frame). The cooldown ticks in `player.update`, also while stunned; with a 1e-9 s tolerance it is ready when 3.0 s have passed (the frame of the blink counts). A new run starts with the blink ready |
+| Blink vs ring (v9) | Rings never block a blink. Only the landing spot counts: landing on the band of an armed, non-spent ring while not immune stuns through the normal frame step 3 (`resolveWallStun`). From the exact ring center a full blink lands on the band (150 px) and stuns; the player must first move more than 18 px toward the exit to land clear (more than 168 px from the center) |
+| Blink vs projectiles (v9) | Projectiles between the start and the landing point do not hit. Step 6 is the normal swept check with `playerStart` = the position right after the blink, so a projectile overlapping the landing spot is a hit. No invulnerability after landing |
 | Projectile shape / radius | Circle, radius 6 px |
 | Projectile base speed | 180 px/s |
 | Projectile spawn | Random point on the arena border (see "Projectile spawn details"), aimed at the player's position **at spawn time**, then straight line |
 | Projectile vs walls | Projectiles pass over walls |
 | Projectile cleanup | Destroyed once fully outside the arena (plus 20 px margin) |
 | Projectile hit | Any player–projectile overlap = game over |
-| Base spawn interval | 1000 ms; the first projectile spawns 1.0 s into the run. Until item 5 (`DifficultyManager`) the interval and speed stay at their base values. `Spawner.update(dt, intervalMs)` takes the interval in **ms**, keeps leftover time, and reports one spawn per call; GameScene calls it again with `dt = 0` until it returns false, so long frames don't lose spawns |
+| Base spawn interval | 1000 ms; the first projectile spawns 1.0 s into the run. `Spawner.update(dt, intervalMs)` takes the interval in **ms**, keeps leftover time, and reports one spawn per call; GameScene calls it again with `dt = 0` until it returns false, so long frames don't lose spawns |
 | Projectile spawn details | A uniformly random point anywhere along the arena's whole border (perimeter 2 × (1280 + 800) = 4160 px), so every spot on every side is equally likely; longer sides get proportionally more projectiles. One `rng()` value × perimeter, walked clockwise from the top-left corner. The projectile starts exactly on the edge. If the aim direction has zero length, aim at the arena center instead |
 | Projectiles vs stun | Projectiles are lethal at all times, including while the player is stunned or immune (immunity only applies to walls) |
 | Frame time cap | `dt` passed to core is capped at **0.05 s** (50 ms) in GameScene. Longer frames (tab switch, hitch) run as 0.05 s, so the game slows down instead of jumping |
@@ -107,7 +110,7 @@ stunned if they touch the ring while trying to get out.
 | Clear space | The player's center can move up to 146 − 14 = **132 px** from the ring center before touching the band |
 | Touch rule | The player touches the ring when their circle overlaps the band: `abs(distance(player, center) − 150) ≤ 14 + 4`. This works from inside and from outside |
 | Arena edge | The ring may extend past the arena edge (it is not moved or skipped). The player is clamped to the arena, so the off-screen part can never be touched |
-| Warning (arming) | For the first **0.3 s** after it spawns the ring is *arming*: it flashes quickly and **cannot stun**. After that it is armed and works as above. The warning counts toward the 4.0 s lifetime (armed for the last 3.7 s). At 320 px/s the player covers 96 px in 0.3 s, less than the 132 px clear space, so they can't leave the cage during the warning. The flash toggles every 0.06 s of the wall's `age` (about 3 blinks). `isArmed()` is `age >= 0.3`; floating-point sums of frame times may arm it one frame late (e.g. frame 19 instead of 18 at 60 fps), which is accepted. A new wall gets `wall.update(dt)` in the frame it spawns (3.5 step 4), so its `age` includes that frame; this is intended |
+| Warning (arming) | For the first **0.3 s** after it spawns the ring is *arming*: it flashes quickly and **cannot stun**. After that it is armed and works as above. The warning counts toward the 4.0 s lifetime (armed for the last 3.7 s). At 320 px/s the player covers 96 px in 0.3 s, less than the 132 px clear space, so they can't leave the cage by walking during the warning (a blink can). The flash toggles every 0.06 s of the wall's `age` (about 3 blinks). `isArmed()` is `age >= 0.3`; floating-point sums of frame times may arm it one frame late (e.g. frame 19 instead of 18 at 60 fps), which is accepted. A new wall gets `wall.update(dt)` in the frame it spawns (3.5 step 4), so its `age` includes that frame; this is intended |
 | Lifetime | Each wall disappears 4.0 s after it spawns |
 | Once per wall | A wall can stun the player **only once**. After its stun it is *spent*: it stays visible until it expires but can't stun again, so the player can stand on it or walk over it freely |
 | One at a time | At most **1** wall exists at once. At each spawn check, if a wall is still alive the spawn is skipped (returns null); a new wall can appear at the first check after the old one expires. With a 4 s lifetime and a 10 s check, a wall is up for 4 s, then there are 6 s without one (e.g. up 10–14 s, next at 20 s) |
@@ -119,7 +122,7 @@ stunned if they touch the ring while trying to get out.
 2. **Responsive controls.** Right-click movement must react on the next frame.
 3. **Stability.** No crashes, no freezes, and no unbounded growth in the number of objects.
 4. **Fair difficulty.** The ramp respects its floor and cap, and the game stays playable at the cap.
-5. **Visual polish.** Shapes, HUD, and stun/dash feedback. Comes last.
+5. **Visual polish.** Shapes, HUD, and stun/blink feedback. Comes last.
 
 ### 2.6 Failure conditions (must be avoided at all costs)
 - **F1:** The game crashes, throws an uncaught error, or freezes.
@@ -128,9 +131,8 @@ stunned if they touch the ring while trying to get out.
   check must account for movement per frame: `sweptCircleCircle` takes the start and end
   positions of **both** the player and the projectile for the frame, and reports a hit if their
   closest distance at any time during the frame is ≤ the sum of the radii (6 + 14 = 20 px).
-  Together with the 50 ms frame cap this holds even at the 2.5× speed cap (450 px/s → 22.5 px/frame). Note: step 5 removes
-  off-screen projectiles before step 6 checks hits; that is safe below ~690 px/s (a grazing path near the edge). If speeds ever go
-  higher, step 6 must check the list from before removal.
+  Together with the 50 ms frame cap this holds even at the 2.5× speed cap (450 px/s → 22.5 px/frame). Hits are checked
+  before off-screen projectiles are removed (v9, 3.5 steps 5-6), so a projectile about to be removed can still hit.
 - **F4:** Stun-lock. The player is stunned again immediately after a stun ends.
 - **F5:** Unbounded objects. Projectiles that leave the arena, or stun walls past their lifetime, are not destroyed.
 - **F6:** The player leaves the arena bounds.
@@ -175,21 +177,22 @@ export interface IStunning { readonly stunDuration: number; }      // seconds
 | `Projectile` | core/Projectile.ts | Moves in a straight line with a fixed velocity |
 | `StunWall` | core/StunWall.ts | A static ring (cage) that stuns and expires after its lifetime (v7; was a square) |
 | `MovementController` | core/MovementController.ts | Computes the next position toward a target at a given speed |
-| `DashAbility` | core/DashAbility.ts | Tracks the dash cooldown and computes the dash end point |
+| `BlinkAbility` | core/BlinkAbility.ts | Tracks the blink cooldown and computes the landing point (before arena clamp) |
 | `StunStatus` | core/StunStatus.ts | Tracks the stun timer and the immunity timer |
 | `Spawner` | core/Spawner.ts | Decides when to spawn a projectile, picks an edge point, and computes the aim velocity |
 | `capFrameDt` (function) | core/frameTime.ts | Frame step 0: `min(deltaMs / 1000, 0.05)`, 0 for NaN or negative |
-| `updateProjectiles` (function) | core/projectileSteps.ts | Frame step 5: moves projectiles and returns those still inside the arena + margin |
+| `moveProjectiles` (function) | core/projectileSteps.ts | Frame step 5: moves projectiles |
+| `removeOutsideProjectiles` (function) | core/projectileSteps.ts | End of frame step 6: returns the projectiles still inside the arena + margin |
 | `resolveProjectileHit` (function) | core/projectileSteps.ts | Frame step 6: swept player-vs-projectile check; on a hit sets `player.alive = false` and returns the projectile |
 | `resolveWallStun` (function) | core/wallStun.ts | Frame step 3: finds the first armed, non-spent wall touching a stunnable player, stuns the player, and marks that wall spent |
 | `WallSpawner` | core/WallSpawner.ts | Decides when to spawn a stun wall (ring) and creates it centered on the player (2.4) |
 | `DifficultyManager` | core/DifficultyManager.ts | Turns elapsed time into a spawn interval and a speed multiplier (pure, no state; see 2.3 Difficulty details) |
 | `CollisionSystem` | core/CollisionSystem.ts | Geometry tests (circle–circle, circle–rect, circle–ring, swept) and reporting of hits |
 | `ScoreManager` | core/ScoreManager.ts | Tracks survival time and loads/saves the high score through an injected `IStorage` |
-| `InputHandler` | game/InputHandler.ts | Converts Phaser pointer/keyboard events into `move(target)` and `dash(cursor)` commands |
+| `InputHandler` | game/InputHandler.ts | Converts Phaser pointer/keyboard events into `move(target)` and `blink(cursor)` commands |
 | `Renderer` | game/Renderer.ts | Draws the entities as shapes |
 | `DebugTools` | game/DebugTools.ts | Dev builds only (`import.meta.env.DEV`): FPS counter text in the bottom-left corner (from `game.loop.actualFps`, refreshed every 0.25 s) and the **P** key, which asks GameScene to spawn 100 projectiles at once through the normal `Spawner.spawn` with the current speed (one burst per key press; held-key repeats ignored). Burst projectiles aim at the player like normal spawns and do not change the Spawner timer. Presses during the game-over screen are discarded (only the effect matters: they never spawn anything). The FPS refresh uses real (uncapped) frame time. Created by GameScene only in dev builds, so production builds have neither |
-| `HUD` | game/HUD.ts | Draws the time, the high score, and the dash cooldown |
+| `HUD` | game/HUD.ts | Draws the time, the high score, and the blink cooldown |
 | `MenuScene` / `GameScene` / `GameOverScene` | game/scenes/*.ts | Scene flow and the wiring of core objects to Phaser |
 
 ### 3.3 Class diagram
@@ -203,13 +206,13 @@ classDiagram
     class IStunning { <<interface>> +stunDuration: number }
 
     class Entity { <<abstract>> +id: number +position: Vec2 }
-    class Player { +radius +alive +setTarget(p) +stop() +dash(cursor, walls) +applyStun(wall) bool +update(dt) +getBounds() }
+    class Player { +radius +alive +setTarget(p) +stop() +blink(cursor) bool +blinkRemaining() +applyStun(wall) bool +update(dt) +getBounds() }
     class Hazard { <<abstract>> +getBounds() }
     class Projectile { +velocity: Vec2 +radius +update(dt) +isOutside(arena) }
     class StunWall { +radius +thickness +stunDuration +armTime +age +remaining +spent +isArmed() +update(dt) +isExpired() +markSpent() +getBounds() RingBounds }
 
     class MovementController { +speed +step(from, target, dt) Vec2 }
-    class DashAbility { +distance +cooldown +remaining +canDash() +use(from, cursor) Vec2 +update(dt) }
+    class BlinkAbility { +range +cooldown +remaining +canBlink() +use(from, cursor) Vec2 | null +update(dt) }
     class StunStatus { +isStunned() +isImmune() +stun(duration) +update(dt) }
     class Spawner { +update(dt, interval) bool +spawn(target, speed, rng) Projectile }
     class WallSpawner { +update(dt) bool +spawn(playerPos, walls) StunWall | null }
@@ -230,7 +233,7 @@ classDiagram
     IStunning <|.. StunWall
     IUpdatable <|.. StunWall
     Player *-- MovementController
-    Player *-- DashAbility
+    Player *-- BlinkAbility
     Player *-- StunStatus
 ```
 
@@ -241,7 +244,7 @@ flowchart LR
     U((Player / User))
     U --> UC1[Start run]
     U --> UC2[Right-click to move]
-    U --> UC3[Dash with Space]
+    U --> UC3[Blink with Space]
     U --> UC4[Restart after Game Over]
     UC2 --> UC5[Touch stun wall → stunned]
     UC3 --> UC5
@@ -254,17 +257,18 @@ flowchart LR
 
 ### 3.5 Frame update order (GameScene.update)
 0. `dt = min(delta / 1000, 0.05)` (frame time cap, 2.3).
-1. Read input → `player.setTarget` / `player.dash` (ignored while stunned).
-2. `player.update(dt)`: stun timers, then movement, then clamp to arena.
+1. Read input → `player.setTarget`, then, if Space was pressed, `player.blink(cursor)` (ignored in the cases listed in 2.3). `playerStart` (used by step 6) is the position **after** the blink.
+2. `player.update(dt)`: stun timers and blink cooldown, then movement, then clamp to arena.
 3. `resolveWallStun(player, walls, collision)`: check player vs walls that are armed and not spent → if the player is not stunned or immune, `player.applyStun(wall)`;
    if that returns true, `wall.markSpent()`.
 4. `elapsed += dt`; `difficulty.spawnInterval(elapsed)` and `difficulty.speedMultiplier(elapsed)` → `spawner.update(dt, interval)` → spawn projectiles if due at `PROJECTILE.baseSpeed × multiplier` (dev builds: a pending P burst of 100 is spawned here too).
    `wallSpawner.update` → if due, `wallSpawner.spawn(player.position, walls)` (a ring centered on the player, or null while one is alive). `wall.update(dt)` for each
    wall; remove expired walls.
-5. `updateProjectiles(projectiles, dt, arena)`: move each projectile and keep only those inside the arena + margin.
+5. `moveProjectiles(projectiles, dt)`: move each projectile (nothing is removed yet).
 6. `resolveProjectileHit(player, playerStart, projectiles, dt, collision)`: swept check of player vs projectiles (start and end of this frame for both) → on hit: the player
    dies. Until item 7: the run stops, a "Game over: click to restart" text is shown in GameScene,
    and a left click restarts GameScene. From item 7: `score.commit()`, go to GameOverScene.
+   After the check (hit or not): `removeOutsideProjectiles(projectiles, arena)` keeps only those inside the arena + margin (F5).
 7. `score.update(dt)`, `renderer.draw()`, `hud.draw()`.
 
 ---
@@ -308,7 +312,7 @@ that responsibility needs**. This is SRP and ISP applied to the agents themselve
 | V2 | `npm test` passes, and every `src/core` class has tests | Tester |
 | V3 | No file in `src/core` imports `phaser` | Evaluator (`grep`) |
 | V4 | Movement: reaches the target at 320 px/s and stops within 2 px | Unit test |
-| V5 | Dash: moves 150 px toward the cursor, then blocked for 3 s | Unit test |
+| V5 | Blink: lands on the cursor or 150 px toward it, then blocked for 3 s; arena, ring and projectile rules from 2.3 (v9) | Unit test |
 | V6 | Stun: 1.0 s stun, frozen in place (position unchanged by the stun), 1.5 s immunity, each wall stuns at most once, no stun-lock (F4) | Unit test |
 | V7 | Projectiles are removed outside the arena + 20 px, and walls are removed after 4 s (F5) | Unit test |
 | V13 | Wall spawning: every 10 s, a ring centered on the player's position (radius 150, band 8), only one wall at a time; no stun during the 0.3 s warning; touching the band from inside or outside stuns, the open inside does not (2.4) | Unit test |
@@ -327,16 +331,14 @@ that responsibility needs**. This is SRP and ISP applied to the agents themselve
 3. `StunWall`, `WallSpawner`, `StunStatus`, wall collision and stun.
 4. `Projectile`, `Spawner`, `CollisionSystem`, game over.
 5. `DifficultyManager`, plus the dev-only F2 stress tools (V14: **P** spawns 100 projectiles, FPS counter).
-6. `DashAbility`.
+6. `BlinkAbility` (teleport, v9; was `DashAbility`).
 7. `ScoreManager`, `HUD`, Menu and Game Over scenes.
 
 ## 6. Open questions (to be resolved in later revisions)
-- Should the dash also give brief invulnerability to projectiles? (v1: **no**.)
 - Should a held right button keep updating the target? (v1: **yes**.)
 - More projectile types will be added later to make the game less predictable. When they arrive,
   revisit the 10 s wall spawn check from v4.
-- Item 6 (dash): the swept check treats the player's motion as one straight line per frame. A dash is an
-  instant 150 px jump, so decide how a dash frame is checked (e.g. sweep along the dash path).
-- Item 6 (dash) vs ring (v7): "dash into wall is cut short" was written for a square. Decide where a dash that
-  reaches the ring band stops, and whether an arming or spent ring blocks it.
 - `CollisionSystem.circleRect` is unused since v7 (no rect hazards). Keep it for future hazard types or drop it.
+- Item 7 (scenes): GameScene does not hear mouse events while another scene is open, so the right-hold flag in
+  `InputHandler` (2.1) could miss a release followed by a press in the bars. Item 7 must handle this.
+- Item 7: `disableContextMenu()` adds one canvas listener per restart (harmless); call it once per page load.

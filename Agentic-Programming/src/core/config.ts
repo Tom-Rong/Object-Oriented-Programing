@@ -1,4 +1,4 @@
-/** Game constants from DEVELOPMENT_DOC.md sections 2.3 and 2.4 (v7). Pure data, no Phaser. */
+/** Game constants from DEVELOPMENT_DOC.md sections 2.3 and 2.4 (v9). Pure data, no Phaser. */
 export const ARENA = { width: 1280, height: 800 } as const;
 
 /** Arena size type, used by classes that clamp or test against the arena. */
@@ -10,6 +10,13 @@ export const PLAYER = {
   speed: 320,          // px/s
   stopDistance: 2,     // px
   start: { x: ARENA.width / 2, y: ARENA.height / 2 },
+} as const;
+
+/** Blink (teleport) rules (doc 2.3 "Blink details (v9)"). */
+export const BLINK = {
+  range: 150,          // px, instantaneous
+  cooldown: 3.0,       // s
+  tolerance: 1e-9,     // s, so 3.0 s of summed float dt counts as ready
 } as const;
 
 /** Stun rules (doc 2.3, v4): stun length and post-stun immunity. No pushback (frozen in place). */

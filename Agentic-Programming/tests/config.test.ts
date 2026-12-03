@@ -1,7 +1,7 @@
-import { ARENA, DIFFICULTY, FRAME, PLAYER, PROJECTILE, SPAWNER, STUN, WALL } from '../src/core/config';
+import { ARENA, BLINK, DIFFICULTY, FRAME, PLAYER, PROJECTILE, SPAWNER, STUN, WALL } from '../src/core/config';
 
 // The doc's literal numbers are asserted here once; other tests derive from the config.
-describe('config (doc v7)', () => {
+describe('config (doc v9)', () => {
   it('arena is 1280x800 (doc 2.3)', () => {
     expect(ARENA.width).toBe(1280);
     expect(ARENA.height).toBe(800);
@@ -16,6 +16,10 @@ describe('config (doc v7)', () => {
   it('player starts at the arena center (640, 400) (doc 2.4)', () => {
     expect(PLAYER.start).toEqual({ x: 640, y: 400 });
     expect(PLAYER.start).toEqual({ x: ARENA.width / 2, y: ARENA.height / 2 });
+  });
+
+  it('blink range 150 px, 3.0 s cooldown, 1e-9 s tolerance (doc 2.3 v9)', () => {
+    expect(BLINK).toEqual({ range: 150, cooldown: 3.0, tolerance: 1e-9 });
   });
 
   it('stun 1.0 s, immunity 1.5 s, no pushback value (doc 2.3 v4)', () => {

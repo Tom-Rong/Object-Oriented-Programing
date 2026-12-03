@@ -1,6 +1,6 @@
 import { DifficultyManager } from '../src/core/DifficultyManager';
 import { Spawner } from '../src/core/Spawner';
-import { updateProjectiles } from '../src/core/projectileSteps';
+import { moveProjectiles } from '../src/core/projectileSteps';
 import { ARENA, PROJECTILE } from '../src/core/config';
 import { scriptedRng } from './helpers';
 
@@ -116,11 +116,11 @@ describe('speed is fixed at spawn: existing projectiles keep their speed (doc 2.
     const old = spawner.spawn(target, speedAt(9.95), scriptedRng([0.1]));
     const before = { ...old.velocity };
 
-    let projectiles = [old];
-    projectiles = updateProjectiles(projectiles, 0.05, ARENA); // time passes into level 1
+    const projectiles = [old];
+    moveProjectiles(projectiles, 0.05); // time passes into level 1
     const fresh = spawner.spawn(target, speedAt(10), scriptedRng([0.1]));
     projectiles.push(fresh);
-    projectiles = updateProjectiles(projectiles, 0.05, ARENA);
+    moveProjectiles(projectiles, 0.05);
 
     expect(old.velocity).toEqual(before);
     expect(Math.hypot(old.velocity.x, old.velocity.y)).toBeCloseTo(180, 9);

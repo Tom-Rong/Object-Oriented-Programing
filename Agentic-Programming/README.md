@@ -3,7 +3,7 @@
 **Lab folder:** https://github.com/Tom-Rong/Object-Oriented-Programing/tree/main/Agentic-Programming
 
 Dodge Arena is a top-down survival game written in TypeScript and Phaser 3. Right-click to move,
-press Space to dash, dodge the projectiles, and avoid the stun walls. It was built with three AI
+press Space to blink (teleport), dodge the projectiles, and avoid the stun walls. It was built with three AI
 coding agents (Developer, Evaluator and Tester) working from one development document.
 
 - Design and agent specifications: [DEVELOPMENT_DOC.md](DEVELOPMENT_DOC.md)

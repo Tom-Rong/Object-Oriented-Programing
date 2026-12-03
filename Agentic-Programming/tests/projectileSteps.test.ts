@@ -1,4 +1,4 @@
-import { resolveProjectileHit, updateProjectiles } from '../src/core/projectileSteps';
+import { moveProjectiles, removeOutsideProjectiles, resolveProjectileHit } from '../src/core/projectileSteps';
 import { Projectile } from '../src/core/Projectile';
 import { Player } from '../src/core/Player';
 import { StunWall } from '../src/core/StunWall';
@@ -13,16 +13,17 @@ const DT = 0.05; // frame cap
 
 /** Runs steps 5 and 6 for one frame with the player already at its end position. */
 function frame(player: Player, playerStart: { x: number; y: number }, projectiles: Projectile[], dt = DT) {
-  const kept = updateProjectiles(projectiles, dt, ARENA);
-  return { kept, hit: resolveProjectileHit(player, playerStart, kept, dt, cs) };
+  moveProjectiles(projectiles, dt);
+  const hit = resolveProjectileHit(player, playerStart, projectiles, dt, cs);
+  return { kept: removeOutsideProjectiles(projectiles, ARENA), hit };
 }
 
-describe('updateProjectiles (doc 3.5 step 5, V7, F5)', () => {
+describe('moveProjectiles and removeOutsideProjectiles (doc 3.5 steps 5-6, V7, F5)', () => {
   it('moves every projectile by velocity * dt', () => {
     const a = new Projectile({ x: 100, y: 100 }, { x: 180, y: 0 });
     const b = new Projectile({ x: 500, y: 500 }, { x: 0, y: -180 });
-    const kept = updateProjectiles([a, b], 0.5, ARENA);
-    expect(kept).toEqual([a, b]);
+    moveProjectiles([a, b], 0.5);
+    expect(removeOutsideProjectiles([a, b], ARENA)).toEqual([a, b]);
     expect(a.position).toEqual({ x: 190, y: 100 });
     expect(b.position).toEqual({ x: 500, y: 410 });
   });
@@ -35,14 +36,17 @@ describe('updateProjectiles (doc 3.5 step 5, V7, F5)', () => {
     const bottom = new Projectile({ x: 640, y: ARENA.height + lim - 1 }, { x: 0, y: 180 });
     const corner = new Projectile({ x: -lim + 1, y: -lim + 1 }, { x: -180, y: -180 });
     const inside = new Projectile({ x: 640, y: 400 }, { x: 180, y: 0 });
-    const kept = updateProjectiles([left, right, top, bottom, corner, inside], DT, ARENA);
-    expect(kept).toEqual([inside]);
+    const all = [left, right, top, bottom, corner, inside];
+    moveProjectiles(all, DT);
+    expect(all).toHaveLength(6); // moving removes nothing
+    expect(removeOutsideProjectiles(all, ARENA)).toEqual([inside]);
   });
 
   it('keeps a projectile still inside the margin and does not mutate the input array', () => {
     const p = new Projectile({ x: -10, y: 400 }, { x: -180, y: 0 });
     const list = [p];
-    expect(updateProjectiles(list, DT, ARENA)).toEqual([p]); // x = -19: still within the margin
+    moveProjectiles(list, DT);
+    expect(removeOutsideProjectiles(list, ARENA)).toEqual([p]); // x = -19: still within the margin
     expect(list).toEqual([p]);
   });
 });
@@ -73,7 +77,8 @@ describe('projectiles pass over walls (doc 2.3 "Projectile vs walls")', () => {
     let bandCrossings = 0;
     let wasTouching = false;
     for (let i = 0; i < 60; i++) { // 3 s at 50 ms: 300 -> 840 in x, crossing x ~490 and ~790
-      list = updateProjectiles(list, DT, ARENA);
+      moveProjectiles(list, DT);
+      list = removeOutsideProjectiles(list, ARENA);
       t += DT;
       expect(list).toEqual([p]); // never removed while inside the arena
       expect(p.velocity).toEqual(v);
@@ -242,7 +247,8 @@ describe('long simulated run (F5: projectile count stays bounded)', () => {
         spawned++;
         due = spawner.update(0, PROJECTILE.baseInterval);
       }
-      projectiles = updateProjectiles(projectiles, dt, ARENA);
+      moveProjectiles(projectiles, dt);
+      projectiles = removeOutsideProjectiles(projectiles, ARENA);
       maxAlive = Math.max(maxAlive, projectiles.length);
     }
     return { spawned, maxAlive, alive: projectiles.length };
