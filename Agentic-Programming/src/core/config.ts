@@ -1,4 +1,4 @@
-/** Game constants from DEVELOPMENT_DOC.md sections 2.3 and 2.4 (v9). Pure data, no Phaser. */
+/** Game constants from DEVELOPMENT_DOC.md sections 2.2 to 2.4 (v10). Pure data, no Phaser. */
 export const ARENA = { width: 1280, height: 800 } as const;
 
 /** Arena size type, used by classes that clamp or test against the arena. */
@@ -60,6 +60,12 @@ export const DIFFICULTY = {
   minInterval: 250,        // ms, interval floor (reached at level 14 / 140 s)
   speedFactor: 1.1,        // projectile speed x 1.1 per level
   maxSpeedMultiplier: 2.5, // cap (reached at level 10 / 100 s, 450 px/s)
+} as const;
+
+/** High score storage key (doc 2.2) and display rounding tolerance (doc 3.2 `formatTime`). */
+export const SCORE = {
+  storageKey: 'dodgeArena.highScore',
+  formatTolerance: 1e-9,   // s, so a float sum just below 12.3 still shows 12.3
 } as const;
 
 /** Spawner guard (doc 2.3 "Spawner guard (v8)"): intervals below 1 ms are treated as 1 ms. */

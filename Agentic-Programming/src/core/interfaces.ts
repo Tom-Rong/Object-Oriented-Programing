@@ -11,3 +11,4 @@ export interface ICollidable { getBounds(): Bounds; }
 export interface IMovable { setTarget(p: Vec2): void; stop(): void; }
 export interface ILethal { readonly lethal: true; }                // touching it ends the game
 export interface IStunning { readonly stunDuration: number; }      // seconds
+export interface IStorage { getItem(key: string): string | null; setItem(key: string, value: string): void; } // v10

@@ -11,6 +11,7 @@
 | v7 | 2026-12-01 | Architect: the stun wall is now a **ring (cage) centered on the player** instead of a square beside them (inspired by Veigar's "Event Horizon" cage). Touching the ring stuns. Ring radius 150 px, band 8 px wide, with a quick 0.3 s flashing warning before it can stun. The ring spawns exactly where the player stands, so `WallSpawner.spawn` no longer needs `rng`, an arena-fit check or retries. New `ring` bounds kind and `CollisionSystem.circleRing`. Interval (10 s), lifetime (4 s), one at a time, once per wall and freeze-in-place are unchanged. Architect follow-up: "flash a warning very quickly, the size should be a bit larger" (radius 120 → 150, warning 0.3 s). Band width and ring past the arena edge confirmed by the architect after a play-through |
 | v8 | 2026-12-01 | Item 5 details (defaults chosen by Claude, confirmed by the architect): difficulty is a step function of run time (`level = floor(elapsed / 10)`), applied to projectiles at spawn time only; `Spawner` treats intervals below 1 ms as 1 ms so the catch-up loop is bounded; dev-only `DebugTools` (P key: 100 projectiles; FPS counter bottom-left) |
 | v9 | 2026-12-02 | Item 6. Architect: the dash is now a **teleport (blink)**, modeled on Flash from League of Legends; `DashAbility` becomes `BlinkAbility`. Details (defaults chosen by Claude, confirmed by the architect): nothing between the start and the landing point matters (rings and projectiles are passed over), only the landing spot counts; a closer cursor gives a shorter blink; a blink clears the move target. Range stays 150 px (confirmed by the architect). Fix: hits are checked before off-screen projectiles are removed (`updateProjectiles` split into `moveProjectiles` and `removeOutsideProjectiles`). Right-click presses that start outside the canvas are ignored (2.1) |
+| v10 | 2026-12-02 | Item 7 (score, HUD, screens) details, **defaults chosen by Claude, pending architect confirmation** (2.3 "Score details", "HUD", "Screens"). `ScoreManager.time` replaces GameScene's `elapsed`. New `IStorage`, `BrowserStorage`, `PointerState`. The interim game over is removed. Architect: time at the bottom, cooldown and game over go ahead; **no restart for now**; HUD 50% see-through. MenuScene is deferred too (not in the architect's list) |
 
 > This document is the **single source of truth** for every agent (Developer, Evaluator, Tester).
 > Agents must read it before each task. If the code and this document disagree, the document wins
@@ -92,9 +93,12 @@ While **stunned**, all movement and blink input is ignored.
 | Projectiles vs stun | Projectiles are lethal at all times, including while the player is stunned or immune (immunity only applies to walls) |
 | Frame time cap | `dt` passed to core is capped at **0.05 s** (50 ms) in GameScene. Longer frames (tab switch, hitch) run as 0.05 s, so the game slows down instead of jumping |
 | Difficulty step | Every 10 s: spawn interval × 0.9 (floor 250 ms), projectile speed × 1.1 (cap 2.5 × base) |
-| Difficulty details (v8) | `elapsed` = seconds since the run started (sum of capped `dt`, kept by GameScene, reset on restart). `level = floor(elapsed / 10)` (with a 1e-9 s tolerance so 10.0 s counts as level 1). `spawnInterval = max(250, 1000 × 0.9^level)` ms; `speedMultiplier = min(2.5, 1.1^level)`. Level 0 for 0–10 s gives the base values; negative or NaN `elapsed` also counts as level 0. The speed cap is reached at level 10 (100 s, 450 px/s) and the interval floor at level 14 (140 s). A projectile's speed is fixed when it spawns; existing projectiles do not speed up. The new interval applies to the spawner's next check (leftover time is kept) |
+| Difficulty details (v8) | `elapsed` = seconds since the run started (`ScoreManager.time` since v10, reset on restart). `level = floor(elapsed / 10)` (with a 1e-9 s tolerance so 10.0 s counts as level 1). `spawnInterval = max(250, 1000 × 0.9^level)` ms; `speedMultiplier = min(2.5, 1.1^level)`. Level 0 for 0–10 s gives the base values; negative or NaN `elapsed` also counts as level 0. The speed cap is reached at level 10 (100 s, 450 px/s) and the interval floor at level 14 (140 s). A projectile's speed is fixed when it spawns; existing projectiles do not speed up. The new interval applies to the spawner's next check (leftover time is kept) |
 | Spawner guard (v8) | `Spawner.update` treats any interval below 1 ms as 1 ms, so the `dt = 0` catch-up loop always ends: at most one spawn per 1 ms of accumulated time (50 per 0.05 s frame, plus any leftover from the previous interval). 0, negative and NaN intervals also count as 1 ms. Not reachable in normal play (floor 250 ms) |
 | Score | Survival time in seconds |
+| Score details (v10) | `time` = sum of capped `dt`, including the frame of the hit; it also drives difficulty. `high` is loaded once when the ScoreManager is created. `commit()` saves and returns true only if `time > high` (a new high score); it has an effect once per run. The stored text is `String(time)` (full precision). A missing, non-numeric, non-finite or negative stored value counts as 0. Closing or reloading the page mid-run does not save the time. If storage throws (e.g. blocked by the browser) the game keeps running; a failed save still keeps the new high for the rest of the page session (GameScene passes it to the next ScoreManager as the optional `sessionHigh`) |
+| HUD (v10) | Text at the bottom: time at the bottom center, above the blink indicator (`Time 12.3`), high score bottom right (`Best 45.6`), both in seconds with 1 decimal, rounded down so every screen agrees. `Best` is the saved high score during a run (it does not count up live). Blink indicator at the bottom center: a bar that fills as the cooldown runs, with `Blink ready` when ready, otherwise the remaining seconds with 1 decimal, rounded up. Drawn above the entities at 50% opacity (text and bar), so a projectile underneath stays visible |
+| Screens (v10) | The page opens straight into GameScene (MenuScene deferred). **GameOverScene** is an overlay: GameScene is paused and stays visible, dimmed, behind `Game over`, the final time, the high score, and `New high score!` if it was beaten. **Restart is deferred by the architect**: no prompt and no input there; reloading the page starts a new run. Everything else must stay restart-ready (state built in `create()`, listeners removed on shutdown) |
 
 ### 2.4 Player start and stun wall (ring cage) spawning (v7)
 Stun walls are not placed by hand. They spawn on a timer, like projectiles, as a **ring (cage)
@@ -166,6 +170,7 @@ export interface ICollidable { getBounds(): Bounds; }
 export interface IMovable { setTarget(p: Vec2): void; stop(): void; }
 export interface ILethal { readonly lethal: true; }                // touching it ends the game
 export interface IStunning { readonly stunDuration: number; }      // seconds
+export interface IStorage { getItem(key: string): string | null; setItem(key: string, value: string): void; } // v10
 ```
 
 ### 3.2 Classes: Single Responsibility
@@ -193,7 +198,10 @@ export interface IStunning { readonly stunDuration: number; }      // seconds
 | `Renderer` | game/Renderer.ts | Draws the entities as shapes |
 | `DebugTools` | game/DebugTools.ts | Dev builds only (`import.meta.env.DEV`): FPS counter text in the bottom-left corner (from `game.loop.actualFps`, refreshed every 0.25 s) and the **P** key, which asks GameScene to spawn 100 projectiles at once through the normal `Spawner.spawn` with the current speed (one burst per key press; held-key repeats ignored). Burst projectiles aim at the player like normal spawns and do not change the Spawner timer. Presses during the game-over screen are discarded (only the effect matters: they never spawn anything). The FPS refresh uses real (uncapped) frame time. Created by GameScene only in dev builds, so production builds have neither |
 | `HUD` | game/HUD.ts | Draws the time, the high score, and the blink cooldown |
-| `MenuScene` / `GameScene` / `GameOverScene` | game/scenes/*.ts | Scene flow and the wiring of core objects to Phaser |
+| `formatTime` / `formatCooldown` (functions) | core/format.ts | Seconds to 1-decimal text: time rounds down, cooldown rounds up (with a 1e-9 tolerance for float sums) |
+| `BrowserStorage` | game/BrowserStorage.ts | `IStorage` over `localStorage` (looked up on each call, so a blocked `localStorage` throws inside the call ScoreManager guards) |
+| `PointerState` | game/PointerState.ts | The page-wide "cursor known" and "right hold" flags (2.1, 2.3). Game and GameOver scenes (later Menu too) each attach it, so no press or release is missed between scenes; listeners are removed on scene shutdown. `InputHandler` reads it |
+| `MenuScene` / `GameScene` / `GameOverScene` | game/scenes/*.ts | Scene flow and the wiring of core objects to Phaser. The browser context menu is disabled once per page load |
 
 ### 3.3 Class diagram
 
@@ -218,7 +226,12 @@ classDiagram
     class WallSpawner { +update(dt) bool +spawn(playerPos, walls) StunWall | null }
     class DifficultyManager { +spawnInterval(elapsed) +speedMultiplier(elapsed) }
     class CollisionSystem { +circleCircle(a,b) +circleRect(c,r) +circleRing(c,ring) +sweptCircleCircle(aStart, aEnd, bStart, bEnd, rSum) bool }
-    class ScoreManager { +time +update(dt) +high +commit() }
+    class ScoreManager { +time +high +update(dt) +commit() bool }
+    class BrowserStorage { +getItem(key) +setItem(key, value) }
+    IStorage <|.. BrowserStorage
+    class IStorage { <<interface>> +getItem(key) string | null +setItem(key, value) }
+    IUpdatable <|.. ScoreManager
+    ScoreManager --> IStorage
 
     Entity <|-- Player
     Entity <|-- Hazard
@@ -261,15 +274,14 @@ flowchart LR
 2. `player.update(dt)`: stun timers and blink cooldown, then movement, then clamp to arena.
 3. `resolveWallStun(player, walls, collision)`: check player vs walls that are armed and not spent → if the player is not stunned or immune, `player.applyStun(wall)`;
    if that returns true, `wall.markSpent()`.
-4. `elapsed += dt`; `difficulty.spawnInterval(elapsed)` and `difficulty.speedMultiplier(elapsed)` → `spawner.update(dt, interval)` → spawn projectiles if due at `PROJECTILE.baseSpeed × multiplier` (dev builds: a pending P burst of 100 is spawned here too).
+4. `score.update(dt)`; `difficulty.spawnInterval(score.time)` and `difficulty.speedMultiplier(score.time)` → `spawner.update(dt, interval)` → spawn projectiles if due at `PROJECTILE.baseSpeed × multiplier` (dev builds: a pending P burst of 100 is spawned here too).
    `wallSpawner.update` → if due, `wallSpawner.spawn(player.position, walls)` (a ring centered on the player, or null while one is alive). `wall.update(dt)` for each
    wall; remove expired walls.
 5. `moveProjectiles(projectiles, dt)`: move each projectile (nothing is removed yet).
 6. `resolveProjectileHit(player, playerStart, projectiles, dt, collision)`: swept check of player vs projectiles (start and end of this frame for both) → on hit: the player
-   dies. Until item 7: the run stops, a "Game over: click to restart" text is shown in GameScene,
-   and a left click restarts GameScene. From item 7: `score.commit()`, go to GameOverScene.
+   dies: `score.commit()`, pause GameScene and launch GameOverScene (2.3 Screens); the frame is still drawn.
    After the check (hit or not): `removeOutsideProjectiles(projectiles, arena)` keeps only those inside the arena + margin (F5).
-7. `score.update(dt)`, `renderer.draw()`, `hud.draw()`.
+7. `renderer.draw()`, `hud.draw()`.
 
 ---
 
@@ -339,6 +351,5 @@ that responsibility needs**. This is SRP and ISP applied to the agents themselve
 - More projectile types will be added later to make the game less predictable. When they arrive,
   revisit the 10 s wall spawn check from v4.
 - `CollisionSystem.circleRect` is unused since v7 (no rect hazards). Keep it for future hazard types or drop it.
-- Item 7 (scenes): GameScene does not hear mouse events while another scene is open, so the right-hold flag in
-  `InputHandler` (2.1) could miss a release followed by a press in the bars. Item 7 must handle this.
-- Item 7: `disableContextMenu()` adds one canvas listener per restart (harmless); call it once per page load.
+- Deferred by the architect: restart from the game-over screen (and MenuScene). Until then 2.1's left click, 2.2's restart prompt, 2.1/2.3 restart wording, UC1 (start from menu) and UC4 in 3.4, `MenuScene` in 3.2, "Menu" in section 5 item 7 and V12's restart check do not apply.
+- Item 7: confirm the v10 defaults in 2.3 (Score details, HUD, Screens).

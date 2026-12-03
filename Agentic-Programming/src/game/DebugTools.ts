@@ -16,7 +16,7 @@ const FPS_REFRESH = 0.25;
  *
  * Restart safety: the text belongs to the scene's display list and the key listener to the
  * scene's KeyboardPlugin; both are destroyed / removed on scene shutdown, and the listener is
- * also removed explicitly here, so `scene.restart()` never duplicates them.
+ * also removed explicitly here, so a scene restart never duplicates them.
  */
 export class DebugTools {
   private readonly fpsText: Phaser.GameObjects.Text;

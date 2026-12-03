@@ -2,7 +2,7 @@ import { DIFFICULTY, PROJECTILE } from './config';
 
 /**
  * Doc 3.2: turns elapsed run time into a spawn interval and a speed multiplier.
- * Pure and stateless (doc 2.3 "Difficulty details (v8)"): the caller (GameScene) keeps `elapsed`.
+ * Pure and stateless (doc 2.3 "Difficulty details (v8)"): the caller passes `ScoreManager.time`.
  *
  * level = floor((elapsed + 1e-9) / 10); negative, NaN or missing elapsed counts as level 0.
  * spawnInterval = max(250, 1000 * 0.9^level) ms; speedMultiplier = min(2.5, 1.1^level).

@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { ARENA } from './core/config';
 import { GameScene } from './game/scenes/GameScene';
+import { GameOverScene } from './game/scenes/GameOverScene';
 
 new Phaser.Game({
   type: Phaser.AUTO,
@@ -16,5 +17,8 @@ new Phaser.Game({
     autoCenter: Phaser.Scale.CENTER_BOTH,
     max: { width: ARENA.width, height: ARENA.height },
   },
-  scene: [GameScene],
+  // Doc 2.1: no browser menu on right-click. Set here so it happens once per page load.
+  disableContextMenu: true,
+  // Doc 2.3 Screens: the first scene starts by itself; later scenes are drawn above earlier ones.
+  scene: [GameScene, GameOverScene],
 });

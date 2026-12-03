@@ -10,21 +10,21 @@ import { CollisionSystem } from '../../core/CollisionSystem';
 import { resolveWallStun } from '../../core/wallStun';
 import { moveProjectiles, removeOutsideProjectiles, resolveProjectileHit } from '../../core/projectileSteps';
 import { capFrameDt } from '../../core/frameTime';
+import { ScoreManager } from '../../core/ScoreManager';
+import { BrowserStorage } from '../BrowserStorage';
+import { HUD } from '../HUD';
 import { InputHandler } from '../InputHandler';
+import { PointerState } from '../PointerState';
 import { Renderer } from '../Renderer';
 import { DebugTools } from '../DebugTools';
+import type { GameOverData } from './GameOverScene';
 
 /**
  * Wires core objects to Phaser and runs the frame order of doc 3.5 (steps 0-7).
- * Feature 4: projectiles, swept hit check, and the interim game over (until item 7):
- * the run stops, "Game over: click to restart" is shown, and a left click restarts this scene.
- * Feature 5 (v8): `elapsed` (sum of capped dt, reset on restart) drives DifficultyManager in
- * step 4; a projectile's speed is fixed at spawn. Dev builds only: DebugTools (FPS, P burst).
- *
- * Feature 6 (v9): Space blinks (teleports) in step 1; the step 6 sweep starts after the blink.
- *
- * Restart uses `scene.restart()`: create() rebuilds every core object. Phaser's InputPlugin
- * removes all its listeners on scene shutdown, so listeners are never duplicated.
+ * A projectile hit ends the run: the score is committed, this scene is paused (it stays visible)
+ * and GameOverScene opens above it (doc 2.3 Screens). There is no restart yet, but create() builds
+ * all run state and Phaser removes the input listeners on shutdown, so one can be added.
+ * Dev builds only: DebugTools (FPS counter, P burst).
  */
 export class GameScene extends Phaser.Scene {
   private player!: Player;
@@ -37,8 +37,10 @@ export class GameScene extends Phaser.Scene {
   private entityRenderer!: Renderer;
   private difficulty!: DifficultyManager;
   private debugTools: DebugTools | null = null;
-  private elapsed = 0;
-  private gameOver = false;
+  private hud!: HUD;
+  private score!: ScoreManager;
+  /** High score of this page session: kept for a later run even if saving it failed (doc 2.3). */
+  private sessionHigh = 0;
   private readonly rng: () => number = Math.random;
 
   constructor() {
@@ -49,9 +51,8 @@ export class GameScene extends Phaser.Scene {
     this.add.rectangle(ARENA.width / 2, ARENA.height / 2, ARENA.width, ARENA.height, 0x1b1f2a)
       .setStrokeStyle(2, 0x3a4256);
 
-    // Every run starts from a clean state (fields are not re-initialized by scene.restart()).
-    this.gameOver = false;
-    this.elapsed = 0;
+    // Every run starts from a clean state (fields are not re-initialized by a scene restart).
+    this.score = new ScoreManager(new BrowserStorage(), this.sessionHigh);
     this.difficulty = new DifficultyManager();
     this.player = new Player({ x: PLAYER.start.x, y: PLAYER.start.y }, ARENA);
     this.walls = [];
@@ -59,25 +60,27 @@ export class GameScene extends Phaser.Scene {
     this.wallSpawner = new WallSpawner();
     this.spawner = new Spawner(ARENA);
     this.collision = new CollisionSystem();
+    // Attached before InputHandler, which reads it.
+    PointerState.attach(this);
     // Movement input is ignored while stunned (doc 2.1); Player.setTarget also guards this.
     this.inputHandler = new InputHandler(this, {
       move: (p) => {
-        if (!this.gameOver && !this.player.isStunned()) this.player.setTarget(p);
+        if (this.player.alive && !this.player.isStunned()) this.player.setTarget(p);
       },
       blink: (cursor) => {
-        if (!this.gameOver) this.player.blink(cursor);
+        this.player.blink(cursor); // ignored while stunned or dead
       },
     });
     this.entityRenderer = new Renderer(this);
-    this.entityRenderer.draw(this.player, this.walls, this.projectiles);
+    this.hud = new HUD(this);
+    this.draw();
     // Dev builds only (doc 3.2, V14). The old instance's text and key listener die with the
     // previous scene run, so restart creates exactly one.
     this.debugTools = import.meta.env.DEV ? new DebugTools(this) : null;
   }
 
   update(_time: number, delta: number): void {
-    this.debugTools?.update(delta / 1000); // FPS counter uses real frame time, also after game over
-    if (this.gameOver) return;
+    this.debugTools?.update(delta / 1000); // FPS counter uses real frame time
 
     // 0. Frame time cap (50 ms).
     const dt = capFrameDt(delta);
@@ -92,11 +95,11 @@ export class GameScene extends Phaser.Scene {
     // 3. Player vs walls that are armed and not spent -> stun if not stunned/immune, then mark the wall spent.
     resolveWallStun(this.player, this.walls, this.collision);
 
-    // 4. Difficulty from elapsed run time, then projectile spawning; owed spawns are caught up
+    // 4. Score time drives the difficulty, then projectile spawning; owed spawns are caught up
     //    (bounded by the Spawner's 1 ms guard). Speed is fixed at spawn: existing projectiles keep theirs.
-    this.elapsed += dt;
-    const interval = this.difficulty.spawnInterval(this.elapsed);
-    const speed = PROJECTILE.baseSpeed * this.difficulty.speedMultiplier(this.elapsed);
+    this.score.update(dt);
+    const interval = this.difficulty.spawnInterval(this.score.time);
+    const speed = PROJECTILE.baseSpeed * this.difficulty.speedMultiplier(this.score.time);
     let due = this.spawner.update(dt, interval);
     while (due) {
       this.projectiles.push(this.spawner.spawn(this.player.position, speed, this.rng));
@@ -125,23 +128,22 @@ export class GameScene extends Phaser.Scene {
     //    Then (hit or not) remove projectiles outside the arena + 20 px (F5).
     this.projectiles = removeOutsideProjectiles(this.projectiles, ARENA);
 
-    // 7. Draw (score/HUD arrive with item 7).
-    this.entityRenderer.draw(this.player, this.walls, this.projectiles);
+    // 7. Draw.
+    this.draw();
   }
 
-  /** Interim game over (doc 3.5 step 6, until item 7): stop the run, show text, left click restarts. */
+  private draw(): void {
+    this.entityRenderer.draw(this.player, this.walls, this.projectiles);
+    this.hud.draw(this.score.time, this.score.high, this.player.blinkRemaining());
+  }
+
+  /** Doc 3.5 step 6: ends the run. Phaser pauses and launches before the next frame's update. */
   private endRun(): void {
-    this.gameOver = true;
     this.player.stop();
-    this.add.text(ARENA.width / 2, ARENA.height / 2, 'Game over: click to restart', {
-      fontFamily: 'sans-serif',
-      fontSize: '36px',
-      color: '#ffffff',
-      backgroundColor: '#000000aa',
-      padding: { x: 16, y: 10 },
-    }).setOrigin(0.5).setDepth(10);
-    this.input.on(Phaser.Input.Events.POINTER_DOWN, (pointer: Phaser.Input.Pointer) => {
-      if (pointer.leftButtonDown()) this.scene.restart();
-    });
+    const newHigh = this.score.commit();
+    this.sessionHigh = this.score.high;
+    const data: GameOverData = { time: this.score.time, high: this.score.high, newHigh };
+    this.scene.pause();
+    this.scene.launch('GameOverScene', data);
   }
 }
