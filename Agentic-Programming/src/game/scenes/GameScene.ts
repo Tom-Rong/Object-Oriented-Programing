@@ -22,8 +22,8 @@ import type { GameOverData } from './GameOverScene';
 /**
  * Wires core objects to Phaser and runs the frame order of doc 3.5 (steps 0-7).
  * A projectile hit ends the run: the score is committed, this scene is paused (it stays visible)
- * and GameOverScene opens above it (doc 2.3 Screens). There is no restart yet, but create() builds
- * all run state and Phaser removes the input listeners on shutdown, so one can be added.
+ * and GameOverScene opens above it (doc 2.3 Screens). Its Restart button starts this scene again:
+ * create() rebuilds all run state, and Phaser removes the old input listeners on shutdown.
  * Dev builds only: DebugTools (FPS counter, P burst).
  */
 export class GameScene extends Phaser.Scene {

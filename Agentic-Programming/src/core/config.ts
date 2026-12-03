@@ -1,4 +1,4 @@
-/** Game constants from DEVELOPMENT_DOC.md sections 2.2 to 2.4 (v10). Pure data, no Phaser. */
+/** Game constants from DEVELOPMENT_DOC.md sections 2.2 to 2.4 (v11). Pure data, no Phaser. */
 export const ARENA = { width: 1280, height: 800 } as const;
 
 /** Arena size type, used by classes that clamp or test against the arena. */
@@ -66,6 +66,11 @@ export const DIFFICULTY = {
 export const SCORE = {
   storageKey: 'dodgeArena.highScore',
   formatTolerance: 1e-9,   // s, so a float sum just below 12.3 still shows 12.3
+} as const;
+
+/** Game over screen (doc 2.3 "Screens"). */
+export const GAME_OVER = {
+  ignorePresses: 0.3,      // s after the screen opens, so a click made while dying does not restart
 } as const;
 
 /** Spawner guard (doc 2.3 "Spawner guard (v8)"): intervals below 1 ms are treated as 1 ms. */

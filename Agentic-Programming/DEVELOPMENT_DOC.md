@@ -12,6 +12,7 @@
 | v8 | 2026-12-01 | Item 5 details (defaults chosen by Claude, confirmed by the architect): difficulty is a step function of run time (`level = floor(elapsed / 10)`), applied to projectiles at spawn time only; `Spawner` treats intervals below 1 ms as 1 ms so the catch-up loop is bounded; dev-only `DebugTools` (P key: 100 projectiles; FPS counter bottom-left) |
 | v9 | 2026-12-02 | Item 6. Architect: the dash is now a **teleport (blink)**, modeled on Flash from League of Legends; `DashAbility` becomes `BlinkAbility`. Details (defaults chosen by Claude, confirmed by the architect): nothing between the start and the landing point matters (rings and projectiles are passed over), only the landing spot counts; a closer cursor gives a shorter blink; a blink clears the move target. Range stays 150 px (confirmed by the architect). Fix: hits are checked before off-screen projectiles are removed (`updateProjectiles` split into `moveProjectiles` and `removeOutsideProjectiles`). Right-click presses that start outside the canvas are ignored (2.1) |
 | v10 | 2026-12-02 | Item 7 (score, HUD, screens) details, defaults chosen by Claude, confirmed by the architect (2.3 "Score details", "HUD", "Screens"). `ScoreManager.time` replaces GameScene's `elapsed`. New `IStorage`, `BrowserStorage`, `PointerState`. The interim game over is removed. Architect: time at the bottom, cooldown and game over go ahead; **no restart for now**; HUD 50% see-through. MenuScene is deferred too (not in the architect's list) |
+| v11 | 2026-12-03 | Architect: the game-over screen gets a **Restart button** (2.3 Screens). MenuScene is still not built. Button details (left click only, 0.3 s delay, no keyboard key) are defaults chosen by Claude, pending architect confirmation |
 
 > This document is the **single source of truth** for every agent (Developer, Evaluator, Tester).
 > Agents must read it before each task. If the code and this document disagree, the document wins
@@ -57,7 +58,7 @@ time, and the best time is saved as a high score.
 |---|---|
 | Right mouse button (click or hold) | Sets the player's move target to the cursor position. The browser context menu is disabled on the canvas. Only presses that start over the canvas count (v9): a press that starts in the bars beside the canvas never moves the player, even if it is then dragged onto the canvas. A hold that started on the canvas keeps working when dragged off it (toward the last position on the canvas) and through a restart, until the button is released anywhere. |
 | Space key | Blink (teleport) toward the current cursor position, up to 150 px (3 s cooldown). |
-| Left click on Menu / Game Over screen | Start or restart a run. |
+| Left click on the Restart button (Game Over screen) | Starts a new run (v11). |
 
 While **stunned**, all movement and blink input is ignored.
 
@@ -65,7 +66,7 @@ While **stunned**, all movement and blink input is ignored.
 - A 1280×800 canvas, scaled down to fit the browser window while keeping its aspect ratio. It is
   never scaled above 1280×800: on larger windows it stays at that size, centered. It shows the arena, walls, player, and projectiles.
 - A HUD with the survival time (seconds, 1 decimal), the high score, and the blink cooldown indicator.
-- A Game Over screen with the final time, the high score, and a "click to restart" prompt.
+- A Game Over screen with the final time, the high score, and a Restart button.
 - The high score persisted in `localStorage` under the key `dodgeArena.highScore`.
 
 ### 2.3 Game rules (exact values)
@@ -98,7 +99,7 @@ While **stunned**, all movement and blink input is ignored.
 | Score | Survival time in seconds |
 | Score details (v10) | `time` = sum of capped `dt`, including the frame of the hit; it also drives difficulty. `high` is loaded once when the ScoreManager is created. `commit()` saves and returns true only if `time > high` (a new high score); it has an effect once per run. The stored text is `String(time)` (full precision). A missing, non-numeric, non-finite or negative stored value counts as 0. Closing or reloading the page mid-run does not save the time. If storage throws (e.g. blocked by the browser) the game keeps running; a failed save still keeps the new high for the rest of the page session (GameScene passes it to the next ScoreManager as the optional `sessionHigh`) |
 | HUD (v10) | Text at the bottom: time at the bottom center, above the blink indicator (`Time 12.3`), high score bottom right (`Best 45.6`), both in seconds with 1 decimal, rounded down so every screen agrees. `Best` is the saved high score during a run (it does not count up live). Blink indicator at the bottom center: a bar that fills as the cooldown runs, with `Blink ready` when ready, otherwise the remaining seconds with 1 decimal, rounded up. Drawn above the entities at 50% opacity (text and bar), so a projectile underneath stays visible |
-| Screens (v10) | The page opens straight into GameScene (MenuScene deferred). **GameOverScene** is an overlay: GameScene is paused and stays visible, dimmed, behind `Game over`, the final time, the high score, and `New high score!` if it was beaten. **Restart is deferred by the architect**: no prompt and no input there; reloading the page starts a new run. Everything else must stay restart-ready (state built in `create()`, listeners removed on shutdown) |
+| Screens (v11) | The page opens straight into GameScene (MenuScene not built). **GameOverScene** is an overlay: GameScene is paused and stays visible, dimmed, behind `Game over`, the final time, the high score, and `New high score!` if it was beaten. A **Restart button** (v11) sits below the results, with a hover highlight and a hand cursor. A left press on the button starts a new run; presses anywhere else, other buttons and keys do not restart (a right press still held at the restart moves the player, 2.1). Presses in the first 0.3 s of the screen are ignored. One press restarts once. The new run starts from a clean state (time 0, blink ready, no projectiles or walls, player at the center, standing still unless the right button is held, 2.1) with the updated high score; the press itself does nothing else. The hand cursor is reset. Every scene builds its state in `create()` and removes its listeners on shutdown |
 
 ### 2.4 Player start and stun wall (ring cage) spawning (v7)
 Stun walls are not placed by hand. They spawn on a timer, like projectiles, as a **ring (cage)
@@ -200,7 +201,7 @@ export interface IStorage { getItem(key: string): string | null; setItem(key: st
 | `HUD` | game/HUD.ts | Draws the time, the high score, and the blink cooldown |
 | `formatTime` / `formatCooldown` (functions) | core/format.ts | Seconds to 1-decimal text: time rounds down, cooldown rounds up (with a 1e-9 tolerance for float sums) |
 | `BrowserStorage` | game/BrowserStorage.ts | `IStorage` over `localStorage` (looked up on each call, so a blocked `localStorage` throws inside the call ScoreManager guards) |
-| `PointerState` | game/PointerState.ts | The page-wide "cursor known" and "right hold" flags (2.1, 2.3). Game and GameOver scenes (later Menu too) each attach it, so no press or release is missed between scenes; listeners are removed on scene shutdown. `InputHandler` reads it |
+| `PointerState` | game/PointerState.ts | The page-wide "cursor known" and "right hold" flags, and which presses count as left or right (2.1, 2.3). Game and GameOver scenes each attach it, so no press or release is missed between scenes; listeners are removed on scene shutdown. `InputHandler` reads it |
 | `MenuScene` / `GameScene` / `GameOverScene` | game/scenes/*.ts | Scene flow and the wiring of core objects to Phaser. The browser context menu is disabled once per page load |
 
 ### 3.3 Class diagram
@@ -333,7 +334,7 @@ that responsibility needs**. This is SRP and ISP applied to the agents themselve
 | V9 | Difficulty: base values for 0–10 s, × 0.9 / × 1.1 per 10 s step, interval floor 250 ms, speed cap 2.5×, existing projectiles keep their speed; Spawner guard for tiny intervals (2.3) | Unit test |
 | V10 | High score persists through the `IStorage` mock and in the browser | Unit test + manual |
 | V11 | The player stays inside the arena (F6) | Unit test |
-| V12 | Manual play-through: all controls work, game over works, restart works | Human |
+| V12 | Manual play-through: all controls work, game over works, restart works | Human. 2026-12-03: architect reports the Restart button works; the rest of the play-through is not recorded yet |
 
 ---
 
@@ -351,4 +352,5 @@ that responsibility needs**. This is SRP and ISP applied to the agents themselve
 - More projectile types will be added later to make the game less predictable. When they arrive,
   revisit the 10 s wall spawn check from v4.
 - `CollisionSystem.circleRect` is unused since v7 (no rect hazards). Keep it for future hazard types or drop it.
-- Not built, by decision of the architect (2026-12-02): restart from the game-over screen (and MenuScene). Until then 2.1's left click, 2.2's restart prompt, 2.1/2.3 restart wording, UC1 (start from menu) and UC4 in 3.4, `MenuScene` in 3.2, "Menu" in section 5 item 7 and V12's restart check do not apply.
+- Not built, by decision of the architect: MenuScene. UC1 (start from menu) in 3.4, `MenuScene` in 3.2 and "Menu" in section 5 item 7 do not apply; the page opens straight into a run.
+- Item 7: confirm the v11 Restart button defaults in 2.3 (Screens).

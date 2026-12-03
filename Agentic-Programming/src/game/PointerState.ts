@@ -28,6 +28,11 @@ export class PointerState {
     return pointer.button === 2 || (pointer.button === 0 && pointer.buttons === 2);
   }
 
+  /** True when this press is the left button or a finger (not Ctrl + left on macOS). */
+  static isLeftPress(scene: Phaser.Scene, pointer: Phaser.Input.Pointer): boolean {
+    return pointer.button === 0 && !PointerState.isRightPress(scene, pointer);
+  }
+
   /** Call once in a scene's create(). */
   static attach(scene: Phaser.Scene): void {
     const {
