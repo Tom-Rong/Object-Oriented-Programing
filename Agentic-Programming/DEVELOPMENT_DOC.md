@@ -13,6 +13,7 @@
 | v9 | 2026-12-02 | Item 6. Architect: the dash is now a **teleport (blink)**, modeled on Flash from League of Legends; `DashAbility` becomes `BlinkAbility`. Details (defaults chosen by Claude, confirmed by the architect): nothing between the start and the landing point matters (rings and projectiles are passed over), only the landing spot counts; a closer cursor gives a shorter blink; a blink clears the move target. Range stays 150 px (confirmed by the architect). Fix: hits are checked before off-screen projectiles are removed (`updateProjectiles` split into `moveProjectiles` and `removeOutsideProjectiles`). Right-click presses that start outside the canvas are ignored (2.1) |
 | v10 | 2026-12-02 | Item 7 (score, HUD, screens) details, defaults chosen by Claude, confirmed by the architect (2.3 "Score details", "HUD", "Screens"). `ScoreManager.time` replaces GameScene's `elapsed`. New `IStorage`, `BrowserStorage`, `PointerState`. The interim game over is removed. Architect: time at the bottom, cooldown and game over go ahead; **no restart for now**; HUD 50% see-through. MenuScene is deferred too (not in the architect's list) |
 | v11 | 2026-12-03 | Architect: the game-over screen gets a **Restart button** (2.3 Screens). MenuScene is still not built. Button details (left click only, 0.3 s delay, no keyboard key) are defaults chosen by Claude, confirmed by the architect |
+| v12 | 2026-12-03 | Design phase 2. Architect: projectiles of different lengths and sizes, inspired by popular League of Legends skills to dodge; unique shapes and abilities (no copies); a touch works as before; projectiles must not just sit mid-map and disappear, they fly all the way across the map; every type is simply a possible projectile from the start of a run (no boss-like unlocks); validation stays programmer in the loop. New 2.8, F8, V15-V18, backlog items 8-10. **Not built yet.** The types are confirmed by the architect; remaining numbers and details are defaults chosen by Claude |
 
 > This document is the **single source of truth** for every agent (Developer, Evaluator, Tester).
 > Agents must read it before each task. If the code and this document disagree, the document wins
@@ -44,6 +45,7 @@ time, and the best time is saved as a high score.
 - Phaser 3 API docs: https://docs.phaser.io/api-documentation/api-documentation
 - "Bullet-dodge" / survival arena genre: avoid projectiles to survive for the longest time.
 - Click-to-move control scheme from top-down MOBA-style games (right-click sets a destination).
+- Projectile variety (v12): League of Legends skills as idea references only (Nidalee, Nami, Ahri, Vel'Koz, Zoe); see 2.8.
 - Ring-shaped stun cage: inspired by Veigar's "Event Horizon" in League of Legends (a ring that stuns
   whoever touches its edge). Only the mechanic is borrowed; shapes and art are our own.
 - Vite + TypeScript: https://vite.dev/guide/
@@ -141,6 +143,7 @@ stunned if they touch the ring while trying to get out.
 - **F4:** Stun-lock. The player is stunned again immediately after a stun ends.
 - **F5:** Unbounded objects. Projectiles that leave the arena, or stun walls past their lifetime, are not destroyed.
 - **F6:** The player leaves the arena bounds.
+- **F8:** (v12) A projectile stops moving, or disappears inside the arena instead of flying all the way out (2.8; a Splitter turning into Shards is fine).
 - **F7:** Core game logic depends on Phaser (it would then be untestable). See 2.7.
 
 ### 2.7 Architecture rule
@@ -150,6 +153,57 @@ stunned if they touch the ring while trying to get out.
   draw the results.
 - Time is passed in explicitly (`dt` in seconds). Core classes never read the clock themselves.
 - Randomness is passed in (`rng: () => number`) so it can be tested with fixed values.
+
+### 2.8 Projectile types (v12, planned: items 8-10)
+**Goal.** More kinds of projectiles to dodge, so the game is harder and less predictable. Everything
+else works as before: controls, stun ring, blink, score, spawn timing and the difficulty ramp.
+
+**What the architect asked for**
+1. Projectiles have different lengths and sizes. League of Legends is the reference for skills that are fun to dodge.
+2. Touching any of them does what it does today: one hit ends the run.
+3. They must not just sit in the middle of the map and disappear: they fly all the way across the map.
+4. Unique skills come first. No two types share a shape or an ability, and nothing is copied from League:
+   names, art and numbers are our own.
+5. No type is special or boss-like: each is just one of the projectiles that can be launched, from the start of the run.
+
+**The types.** Speed is relative to the base speed (180 px/s, with the normal difficulty multiplier).
+
+| Type | Shape and size | What makes it unique | Speed | League inspiration (idea only) |
+|---|---|---|---|---|
+| **Bolt** | Small circle, radius 6 | Plain straight shot (the existing projectile) | 1.0x | Basic skillshot |
+| **Lance** | Long and thin: 100 long, 10 thick, points along its path | Fast; sidestep it | 1.5x | Nidalee's spear |
+| **Wave** | Wide bar across its path: 160 wide, 16 thick | Slow but wide; go around it or blink through it | 0.7x | Nami's tidal wave |
+| **Crescent** | Crescent, hit circle radius 14 | Comes back: crosses the map, turns around at the far edge and crosses back | 1.1x | Ahri's orb |
+| **Splitter** | Hexagon, hit circle radius 12 | After passing its aim point it splits into two Shards (triangles, hit circle radius 6) flying 90 degrees left and right | 0.9x (Shards 1.2x) | Vel'Koz's splitting shot |
+| **Seeker star** | Four-point star, hit circle radius 9 | Changes direction once, halfway, toward where the player is then | 1.0x | Zoe's star |
+
+**Picking a type.** Every spawn picks one of the six launchable types (Shards only come from a Splitter) at random,
+all equally likely, from the first projectile of the run. One `rng()` value picks the type, then one picks the border
+point. The spawn timing is unchanged: one projectile per spawn, whatever its type. P bursts use the same rules.
+
+**Path rule.** Every projectile keeps flying until it leaves the arena. There is no range limit and no fading.
+
+| Type | Path |
+|---|---|
+| Bolt, Lance, Wave | Straight across the map and out the other side |
+| Crescent | Straight across until its center passes the far arena edge, then turns around once and flies toward a point on its starting side, 200 px along from where it started (the direction with more room; clamped to that side), and leaves there |
+| Splitter | Splits once, 250 px after passing the aim point, and is replaced by its two Shards, which fly straight until they leave the arena. If it leaves the arena first, it does not split |
+| Seeker star | Halfway to the aim point it turns once toward the player's current position, then flies straight across and out. If the player is closer than 120 px at that moment it does not turn |
+
+- A projectile is always moving. It never stops, waits or disappears inside the arena (F8). The only change inside
+  the arena is a Splitter being replaced by its Shards.
+- A projectile is removed as before, once it is *fully* outside plus 20 px (its farthest point from its center
+  counts, not just the center). The Crescent's turn is checked before removal.
+- Speed is fixed at spawn (Shards use their Splitter's multiplier). Turns and splits happen at the end of the
+  frame that reaches the limit, so every frame's movement stays a straight line.
+
+**Hit shapes.** Bolt, Crescent, Splitter, Shard and Seeker star are circles. Lance and Wave are *capsules* (a line
+with rounded ends; the sizes above are the full size including the ends). Hits use the swept check of F3,
+extended to capsules: the player's movement relative to the projectile is a line, and it is a hit if that line comes
+within `player radius + capsule radius` of the capsule's line. Drawn shapes must match hit shapes closely; a drawn
+shape may extend at most 2 px past its hit shape.
+
+**Priorities for this phase:** 1. correct hits for every shape, 2. unique and readable shapes, 3. fairness, 4. looks.
 
 ---
 
@@ -174,6 +228,13 @@ export interface IStunning { readonly stunDuration: number; }      // seconds
 export interface IStorage { getItem(key: string): string | null; setItem(key: string, value: string): void; } // v10
 ```
 
+Planned for v12 (small interfaces, so a type implements only what it needs):
+```ts
+// Bounds gains: { kind: 'capsule'; ax: number; ay: number; bx: number; by: number; r: number }
+export interface ISplitting { takeChildren(): Projectile[]; }      // Splitter only
+export interface IRetargeting { retarget(playerPos: Vec2): void; } // Seeker star only
+```
+
 ### 3.2 Classes: Single Responsibility
 | Class | File | Responsibility (one only) |
 |---|---|---|
@@ -185,6 +246,8 @@ export interface IStorage { getItem(key: string): string | null; setItem(key: st
 | `MovementController` | core/MovementController.ts | Computes the next position toward a target at a given speed |
 | `BlinkAbility` | core/BlinkAbility.ts | Tracks the blink cooldown and computes the landing point (before arena clamp) |
 | `StunStatus` | core/StunStatus.ts | Tracks the stun timer and the immunity timer |
+| `Lance` / `Wave` / `Crescent` / `Splitter` / `Shard` / `SeekerStar` (v12, planned) | core/projectiles/*.ts | Each holds only its own shape and behavior and extends `Projectile` (movement, removal). `Projectile` itself is the Bolt |
+| `ProjectileFactory` (v12, planned) | core/ProjectileFactory.ts | Picks a type at random (equal chances) and creates it. `Spawner` keeps the timing and border point, and gets the factory injected |
 | `Spawner` | core/Spawner.ts | Decides when to spawn a projectile, picks an edge point, and computes the aim velocity |
 | `capFrameDt` (function) | core/frameTime.ts | Frame step 0: `min(deltaMs / 1000, 0.05)`, 0 for NaN or negative |
 | `moveProjectiles` (function) | core/projectileSteps.ts | Frame step 5: moves projectiles |
@@ -237,6 +300,15 @@ classDiagram
     Entity <|-- Player
     Entity <|-- Hazard
     Hazard <|-- Projectile
+    Projectile <|-- Lance
+    Projectile <|-- Wave
+    Projectile <|-- Crescent
+    Projectile <|-- Splitter
+    Projectile <|-- Shard
+    Projectile <|-- SeekerStar
+    ISplitting <|.. Splitter
+    IRetargeting <|.. SeekerStar
+    Spawner --> ProjectileFactory
     Hazard <|-- StunWall
     IUpdatable <|.. Player
     ICollidable <|.. Player
@@ -308,6 +380,11 @@ Human assigns task ─► Developer ─► Evaluator ◄──► Tester ─► 
 Each agent writes its report to `logs/NN-<feature>-<agent>.md`
 (for example `logs/03-movement-evaluator.md`).
 
+**Programmer in the loop for projectile types (v12).** Items 8-10 are built one at a time. After each one the
+architect plays the game before the next starts, and answers: Is every type easy to recognize? Can each be dodged
+by walking, or by blinking? Does each feel different? Does any sit still or vanish inside the map?
+Changes go into this document first, then back to the Developer. The automated checks are V15-V17; the human check is V18.
+
 ### 4.2 Agent specifications
 The agents are defined in `.claude/agents/`. Each has **one responsibility** and **only the tools
 that responsibility needs**. This is SRP and ISP applied to the agents themselves.
@@ -335,6 +412,10 @@ that responsibility needs**. This is SRP and ISP applied to the agents themselve
 | V10 | High score persists through the `IStorage` mock and in the browser | Unit test + manual |
 | V11 | The player stays inside the arena (F6) | Unit test |
 | V12 | Manual play-through: all controls work, game over works, restart works | Human. 2026-12-03: architect reports the Restart button works and the game works fine |
+| V15 | Every type has its own shape, size, speed and ability from 2.8; all types are equally likely from the first spawn, checked with a fixed `rng` | Unit test |
+| V16 | Paths: never stationary, every type follows its 2.8 path all the way out, none disappears inside the arena, all are eventually removed, only when fully outside (F5, F8) | Unit test + long simulation |
+| V17 | Every shape kills on touch (also while stunned or immune) and never misses or falsely hits, compared with a brute-force check (F3) | Unit test + simulation |
+| V18 | Each type is recognizable, dodgeable and fun; frame rate still good with a P burst of mixed types (F2) | Human, after each of items 8-10 |
 
 ---
 
@@ -346,10 +427,13 @@ that responsibility needs**. This is SRP and ISP applied to the agents themselve
 5. `DifficultyManager`, plus the dev-only F2 stress tools (V14: **P** spawns 100 projectiles, FPS counter).
 6. `BlinkAbility` (teleport, v9; was `DashAbility`).
 7. `ScoreManager`, `HUD`, Menu and Game Over scenes.
+8. (v12) Base for projectile types: capsule hits, `ProjectileFactory`; Bolt, Lance and Wave (until items 9-10 the factory picks only among the types built so far).
+9. (v12) Crescent and Seeker star.
+10. (v12) Splitter and Shard.
 
 ## 6. Open questions (to be resolved in later revisions)
 - Should a held right button keep updating the target? (v1: **yes**.)
-- More projectile types will be added later to make the game less predictable. When they arrive,
-  revisit the 10 s wall spawn check from v4.
+- After items 8-10: revisit the 10 s wall spawn check from v4 and the spawn interval (more types may make the late game too hard).
+- v12: are equal chances for all types from the start fair, or too hard early on? Decide at the first V18 play check.
 - `CollisionSystem.circleRect` is unused since v7 (no rect hazards). Keep it for future hazard types or drop it.
 - Not built, by decision of the architect: MenuScene. UC1 (start from menu) in 3.4, `MenuScene` in 3.2 and "Menu" in section 5 item 7 do not apply; the page opens straight into a run.
