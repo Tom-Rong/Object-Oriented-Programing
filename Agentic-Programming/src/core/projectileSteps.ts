@@ -23,8 +23,8 @@ export function removeOutsideProjectiles(projectiles: readonly Projectile[], are
 /**
  * Doc 3.5 step 6 / F3: swept check of the player against every projectile, using the start and
  * end positions of BOTH for this frame. The player's start is passed in (captured by the caller
- * in step 1, right after any blink); the projectile's start is `position - velocity * dt` (it moved in a straight
- * line during step 5). A hit is a closest distance <= the sum of the radii (6 + 14 = 20 px).
+ * in step 1, right after any blink); the projectile moved `velocity * dt` in a straight line during step 5.
+ * CollisionSystem picks the test that fits the projectile's shape (doc 2.8). Touching counts as a hit.
  *
  * Projectiles are lethal at all times, including while the player is stunned or immune
  * (doc 2.3 v6): stun state is deliberately not checked.
@@ -42,8 +42,8 @@ export function resolveProjectileHit(
   if (!player.alive) return null;
   const step = dt > 0 ? dt : 0;
   for (const p of projectiles) {
-    const pStart = { x: p.position.x - p.velocity.x * step, y: p.position.y - p.velocity.y * step };
-    if (collision.sweptCircleCircle(playerStart, player.position, pStart, p.position, player.radius + p.radius)) {
+    const move = { x: p.velocity.x * step, y: p.velocity.y * step };
+    if (collision.sweptCircleShape(playerStart, player.position, player.radius, p.getBounds(), move)) {
       player.alive = false;
       return p;
     }

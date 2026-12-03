@@ -2,6 +2,16 @@ import Phaser from 'phaser';
 import { ARENA } from './core/config';
 import { GameScene } from './game/scenes/GameScene';
 import { GameOverScene } from './game/scenes/GameOverScene';
+import { BrowserStorage } from './game/BrowserStorage';
+import { BinarySkin } from './game/skins/BinarySkin';
+import { ClassicSkin } from './game/skins/ClassicSkin';
+import type { ISkin } from './game/skins/ISkin';
+import { listenForSkinKey } from './game/skins/SkinKey';
+import { SkinManager } from './game/skins/SkinManager';
+
+// Doc 2.9: one skin choice for the whole page; Binary comes first, so it is the default.
+const skins = new SkinManager<ISkin>(new BrowserStorage(), [new BinarySkin(), new ClassicSkin()]);
+listenForSkinKey(() => skins.switchToNext());
 
 new Phaser.Game({
   type: Phaser.AUTO,
@@ -20,5 +30,5 @@ new Phaser.Game({
   // Doc 2.1: no browser menu on right-click. Set here so it happens once per page load.
   disableContextMenu: true,
   // Doc 2.3 Screens: the first scene starts by itself; later scenes are drawn above earlier ones.
-  scene: [GameScene, GameOverScene],
+  scene: [new GameScene(skins), new GameOverScene(skins)],
 });

@@ -1,4 +1,7 @@
 import { Spawner } from '../src/core/Spawner';
+import { ProjectileFactory } from '../src/core/ProjectileFactory';
+import { Lance } from '../src/core/projectiles/Lance';
+import { Wave } from '../src/core/projectiles/Wave';
 import { Projectile } from '../src/core/Projectile';
 import { ARENA, PROJECTILE } from '../src/core/config';
 import { scriptedRng, seededRng } from './helpers';
@@ -8,6 +11,8 @@ const H = ARENA.height;
 const PERIMETER = 2 * (W + H); // 4160
 const BASE = PROJECTILE.baseInterval; // 1000 ms
 const SPEED = PROJECTILE.baseSpeed; // 180 px/s
+/** The first rng value of a spawn picks the type; 0 is the Bolt. */
+const BOLT_ROLL = 0;
 const speedOf = (p: Projectile) => Math.hypot(p.velocity.x, p.velocity.y);
 
 describe('Spawner timing (interval in ms, doc 2.3 v6)', () => {
@@ -115,54 +120,57 @@ describe('Spawner guard: intervals below 1 ms count as 1 ms (doc 2.3 v8, V9)', (
   });
 });
 
-describe('Spawner.spawn: uniform point on the whole border (doc 2.3 spawn details v6)', () => {
+describe('Spawner.spawn: uniform border point, start outside (doc 2.3 spawn details, 2.8 Start position)', () => {
   const center = { x: W / 2, y: H / 2 };
   const s = new Spawner(ARENA);
 
-  it('uses exactly one rng call per spawn', () => {
-    const rng = scriptedRng([0.3]);
+  it('uses exactly two rng calls per spawn: the type first, then the border point (doc 2.8)', () => {
+    const rng = scriptedRng([BOLT_ROLL, 0.3]);
     s.spawn(center, SPEED, rng);
-    expect(rng.calls).toBe(1);
+    expect(rng.calls).toBe(2);
+    const order = s.spawn(center, SPEED, scriptedRng([0.5, 0.25])); // 0.5 = Lance, 0.25 = (1040, 0)
+    expect(order).toBeInstanceOf(Lance);
+    expect(order.position.x).toBe(1040); // y: see ProjectileTypes.test.ts "start position"
   });
 
   it.each([
-    ['top', 0.25, { x: 1040, y: 0 }],       // 1040 px along
-    ['right', 0.375, { x: W, y: 280 }],     // 1560 = 1280 + 280
-    ['bottom', 0.625, { x: 760, y: H }],    // 2600 = 2080 + 520 (right to left)
-    ['left', 0.875, { x: 0, y: 520 }],      // 3640 = 3360 + 280 (bottom to top)
-  ])('each side is reachable: %s, starting exactly on the edge', (_side, roll, expected) => {
-    expect(s.spawn(center, SPEED, scriptedRng([roll as number])).position).toEqual(expected);
+    ['top', 0.25, { x: 1040, y: -6 }],       // 1040 px along
+    ['right', 0.375, { x: W + 6, y: 280 }],     // 1560 = 1280 + 280
+    ['bottom', 0.625, { x: 760, y: H + 6 }],    // 2600 = 2080 + 520 (right to left)
+    ['left', 0.875, { x: -6, y: 520 }],      // 3640 = 3360 + 280 (bottom to top)
+  ])('each side is reachable: %s, starting 6 px (its reach) outside', (_side, roll, expected) => {
+    expect(s.spawn(center, SPEED, scriptedRng([BOLT_ROLL, roll as number])).position).toEqual(expected);
   });
 
   it('corners map correctly (clockwise from the top-left corner)', () => {
-    expect(s.spawn(center, SPEED, scriptedRng([0])).position).toEqual({ x: 0, y: 0 });
-    const tr = s.spawn(center, SPEED, scriptedRng([W / PERIMETER])).position;
-    expect(tr.x).toBeCloseTo(W, 9);
+    expect(s.spawn(center, SPEED, scriptedRng([BOLT_ROLL, 0])).position).toEqual({ x: 0, y: -6 });
+    const tr = s.spawn(center, SPEED, scriptedRng([BOLT_ROLL, W / PERIMETER])).position;
+    expect(tr.x).toBeCloseTo(W + 6, 9);
     expect(tr.y).toBeCloseTo(0, 9);
-    expect(s.spawn(center, SPEED, scriptedRng([0.5])).position).toEqual({ x: W, y: H }); // 2080 = W + H
-    const bl = s.spawn(center, SPEED, scriptedRng([(2 * W + H) / PERIMETER])).position;
-    expect(bl.x).toBeCloseTo(0, 9);
+    expect(s.spawn(center, SPEED, scriptedRng([BOLT_ROLL, 0.5])).position).toEqual({ x: W, y: H + 6 }); // 2080 = W + H
+    const bl = s.spawn(center, SPEED, scriptedRng([BOLT_ROLL, (2 * W + H) / PERIMETER])).position;
+    expect(bl.x).toBeCloseTo(-6, 9);
     expect(bl.y).toBeCloseTo(H, 9);
     // rng -> 1 wraps back toward the top-left corner along the left side.
-    const end = s.spawn(center, SPEED, scriptedRng([0.9999999])).position;
-    expect(end.x).toBe(0);
+    const end = s.spawn(center, SPEED, scriptedRng([BOLT_ROLL, 0.9999999])).position;
+    expect(end.x).toBe(-6);
     expect(end.y).toBeCloseTo(0, 2);
-    // Defensive: rng() === 1 still lands on the border.
-    expect(s.spawn(center, SPEED, scriptedRng([1])).position).toEqual({ x: 0, y: 0 });
+    // Defensive: rng() === 1 still works: the end of the left side.
+    expect(s.spawn(center, SPEED, scriptedRng([BOLT_ROLL, 1])).position).toEqual({ x: -6, y: 0 });
   });
 
-  it('every spawn lies on the border; distribution is proportional to side length (seeded)', () => {
+  it('every spawn starts outside its side by at most its reach; distribution is proportional to side length (seeded)', () => {
     const rng = seededRng(42);
     const N = 40000;
     const counts = { top: 0, right: 0, bottom: 0, left: 0 };
     for (let i = 0; i < N; i++) {
-      const { x, y } = s.spawn(center, SPEED, rng).position;
-      expect(x >= 0 && x <= W && y >= 0 && y <= H).toBe(true);
-      if (y === 0) counts.top++;
-      else if (x === W) counts.right++;
-      else if (y === H) counts.bottom++;
-      else if (x === 0) counts.left++;
-      else throw new Error(`not on the border: ${x}, ${y}`);
+      const p = s.spawn(center, SPEED, rng);
+      const { x, y } = p.position;
+      if (y < 0 && y >= -p.reach) counts.top++;
+      else if (x > W && x <= W + p.reach) counts.right++;
+      else if (y > H && y <= H + p.reach) counts.bottom++;
+      else if (x < 0 && x >= -p.reach) counts.left++;
+      else throw new Error(`wrong start: ${x}, ${y}`);
     }
     // Expected: top/bottom 1280 / 4160 = 30.77% each, left/right 800 / 4160 = 19.23% each.
     expect((counts.top + counts.bottom) / N).toBeCloseTo(2560 / 4160, 1); // ~61.5%
@@ -177,7 +185,7 @@ describe('Spawner.spawn: uniform point on the whole border (doc 2.3 spawn detail
     let total = 0;
     for (let i = 0; i < 40000; i++) {
       const { x, y } = s.spawn(center, SPEED, rng).position;
-      if (y !== 0) continue;
+      if (y >= 0) continue;
       bins[Math.min(3, Math.floor((x / W) * 4))]++;
       total++;
     }
@@ -185,27 +193,27 @@ describe('Spawner.spawn: uniform point on the whole border (doc 2.3 spawn detail
   });
 
   it('aims at the target with speed 180 px/s', () => {
-    const p = s.spawn({ x: 640, y: 400 }, SPEED, scriptedRng([0])); // from (0, 0)
+    const p = s.spawn({ x: 640, y: 400 }, SPEED, scriptedRng([BOLT_ROLL, 0])); // from (0, -6)
     expect(speedOf(p)).toBeCloseTo(180, 9);
-    const len = Math.hypot(640, 400);
+    const len = Math.hypot(640, 406);
     expect(p.velocity.x).toBeCloseTo((640 / len) * 180, 9);
-    expect(p.velocity.y).toBeCloseTo((400 / len) * 180, 9);
+    expect(p.velocity.y).toBeCloseTo((406 / len) * 180, 9);
   });
 
   it('aims at the target position at spawn time (later target moves do not steer it)', () => {
     const target = { x: 100, y: 280 };
-    const p = s.spawn(target, SPEED, scriptedRng([0.375])); // from (1280, 280)
+    const p = s.spawn(target, SPEED, scriptedRng([BOLT_ROLL, 0.375])); // from (1286, 280)
     target.x = 1000;
     target.y = 50;
     expect(p.velocity).toEqual({ x: -180, y: 0 });
     p.update(1);
     expect(p.velocity).toEqual({ x: -180, y: 0 });
-    expect(p.position).toEqual({ x: 1100, y: 280 });
+    expect(p.position).toEqual({ x: 1106, y: 280 });
   });
 
   it('flies straight through the target point', () => {
     const target = { x: 300, y: 650 };
-    const p = s.spawn(target, SPEED, scriptedRng([0.1]));
+    const p = s.spawn(target, SPEED, scriptedRng([BOLT_ROLL, 0.1]));
     const t = Math.hypot(target.x - p.position.x, target.y - p.position.y) / SPEED;
     p.update(t);
     expect(p.position.x).toBeCloseTo(target.x, 6);
@@ -213,27 +221,42 @@ describe('Spawner.spawn: uniform point on the whole border (doc 2.3 spawn detail
   });
 
   it('uses the given speed (e.g. 450 px/s)', () => {
-    expect(speedOf(s.spawn(center, 450, scriptedRng([0.6])))).toBeCloseTo(450, 9);
+    expect(speedOf(s.spawn(center, 450, scriptedRng([BOLT_ROLL, 0.6])))).toBeCloseTo(450, 9);
   });
 
-  it('zero-length aim (target on the spawn point) falls back to the arena center', () => {
-    const p = s.spawn({ x: 1040, y: 0 }, SPEED, scriptedRng([0.25])); // spawns at (1040, 0)
-    const d = Math.hypot(-400, 400);
+  it('zero-length aim (target on the start point) falls back to the arena center', () => {
+    const p = s.spawn({ x: 1040, y: -6 }, SPEED, scriptedRng([BOLT_ROLL, 0.25])); // starts at (1040, -6)
+    const d = Math.hypot(-400, 406);
     expect(p.velocity.x).toBeCloseTo((-400 / d) * 180, 9);
-    expect(p.velocity.y).toBeCloseTo((400 / d) * 180, 9);
-    const corner = s.spawn({ x: 0, y: 0 }, SPEED, scriptedRng([0])); // spawns at (0, 0)
-    const len = Math.hypot(640, 400);
+    expect(p.velocity.y).toBeCloseTo((406 / d) * 180, 9);
+    const corner = s.spawn({ x: 0, y: -6 }, SPEED, scriptedRng([BOLT_ROLL, 0])); // starts at (0, -6)
+    const len = Math.hypot(640, 406);
     expect(corner.velocity.x).toBeCloseTo((640 / len) * 180, 9);
-    expect(corner.velocity.y).toBeCloseTo((400 / len) * 180, 9);
+    expect(corner.velocity.y).toBeCloseTo((406 / len) * 180, 9);
   });
 
   it('returns a radius 6 projectile', () => {
-    expect(s.spawn(center, SPEED, scriptedRng([0])).radius).toBe(6);
+    expect(s.spawn(center, SPEED, scriptedRng([BOLT_ROLL, 0])).radius).toBe(6);
+  });
+
+  it.each([1, -0.5, 2, Number.NaN, Infinity, -Infinity])('rng() === %s: no crash, starts just outside a corner', (v) => {
+    const p = s.spawn(center, SPEED, () => v);
+    // Both ends of the border walk are the top-left corner: 0 is on the top side, 1 on the left side.
+    expect(p.position).toEqual(v >= 1 ? { x: expect.any(Number), y: 0 } : { x: 0, y: -6 });
+    if (v >= 1) expect(p.position.x).toBeLessThan(0);
+    expect(Math.hypot(p.velocity.x, p.velocity.y)).toBeGreaterThan(0);
+  });
+
+  it('uses the injected factory', () => {
+    const waves = new Spawner(ARENA, new ProjectileFactory([{ speed: 2, reach: 80, extentAlong: Wave.extentAlong, build: (p, v) => new Wave(p, v) }]));
+    const p = waves.spawn(center, 100, scriptedRng([0, 0.3]));
+    expect(p).toBeInstanceOf(Wave);
+    expect(speedOf(p)).toBeCloseTo(200, 9);
   });
 
   it('uses the arena size passed to the constructor (perimeter 300 for 100x50)', () => {
     const small = new Spawner({ width: 100, height: 50 });
-    expect(small.spawn({ x: 50, y: 25 }, SPEED, scriptedRng([0.5])).position).toEqual({ x: 100, y: 50 });
-    expect(small.spawn({ x: 50, y: 25 }, SPEED, scriptedRng([0.6])).position).toEqual({ x: 70, y: 50 });
+    expect(small.spawn({ x: 50, y: 25 }, SPEED, scriptedRng([BOLT_ROLL, 0.5])).position).toEqual({ x: 100, y: 56 });
+    expect(small.spawn({ x: 50, y: 25 }, SPEED, scriptedRng([BOLT_ROLL, 0.6])).position).toEqual({ x: 70, y: 56 });
   });
 });

@@ -1,7 +1,7 @@
-import { ARENA, BLINK, DIFFICULTY, FRAME, PLAYER, PROJECTILE, SPAWNER, STUN, WALL } from '../src/core/config';
+import { ARENA, BLINK, BOLT, DIFFICULTY, FRAME, LANCE, PLAYER, PROJECTILE, SPAWNER, STUN, WALL, WAVE } from '../src/core/config';
 
 // The doc's literal numbers are asserted here once; other tests derive from the config.
-describe('config (doc v9)', () => {
+describe('config (doc v13)', () => {
   it('arena is 1280x800 (doc 2.3)', () => {
     expect(ARENA.width).toBe(1280);
     expect(ARENA.height).toBe(800);
@@ -46,6 +46,12 @@ describe('config (doc v9)', () => {
 
   it('projectile radius 6, base speed 180 px/s, 20 px cleanup margin, base interval 1000 ms (doc 2.3 v6)', () => {
     expect(PROJECTILE).toEqual({ radius: 6, baseSpeed: 180, outsideMargin: 20, baseInterval: 1000 });
+  });
+
+  it('projectile types: Bolt 1.0x, Lance 100x10 1.5x, Wave 160x16 1.2x (doc 2.8)', () => {
+    expect(BOLT).toEqual({ speed: 1.0 });
+    expect(LANCE).toEqual({ length: 100, thickness: 10, speed: 1.5 });
+    expect(WAVE).toEqual({ length: 160, thickness: 16, speed: 1.2 });
   });
 
   it('frame time cap 0.05 s (doc 2.3 v6)', () => {

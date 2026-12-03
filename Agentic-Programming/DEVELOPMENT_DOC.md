@@ -14,6 +14,8 @@
 | v10 | 2026-12-02 | Item 7 (score, HUD, screens) details, defaults chosen by Claude, confirmed by the architect (2.3 "Score details", "HUD", "Screens"). `ScoreManager.time` replaces GameScene's `elapsed`. New `IStorage`, `BrowserStorage`, `PointerState`. The interim game over is removed. Architect: time at the bottom, cooldown and game over go ahead; **no restart for now**; HUD 50% see-through. MenuScene is deferred too (not in the architect's list) |
 | v11 | 2026-12-03 | Architect: the game-over screen gets a **Restart button** (2.3 Screens). MenuScene is still not built. Button details (left click only, 0.3 s delay, no keyboard key) are defaults chosen by Claude, confirmed by the architect |
 | v12 | 2026-12-03 | Design phase 2. Architect: projectiles of different lengths and sizes, inspired by popular League of Legends skills to dodge; unique shapes and abilities (no copies); a touch works as before; projectiles must not just sit mid-map and disappear, they fly all the way across the map; every type is simply a possible projectile from the start of a run (no boss-like unlocks); validation stays programmer in the loop. New 2.8, F8, V15-V18, backlog items 8-10. **Not built yet.** The types are confirmed by the architect; remaining numbers and details are defaults chosen by Claude |
+| v13 | 2026-12-03 | Architect, after playing item 8: projectiles must not appear half inside the map (they start fully outside); Wave is faster ("it feels like I am waiting forever"); the game must not feel like a waiting game, and the Evaluator checks this (2.8 Pace, F9, V19). Numbers (Wave 0.7x to 1.2x, Splitter 0.9x to 1.0x, pace limits) are defaults chosen by Claude |
+| v14 | 2026-12-03 | Architect: a different skin for the game with a 1 and 0 (binary) design. New 2.9, V20, backlog item 11 (built before items 9-10). Details (K key, both skins kept, Binary first, colors) are defaults chosen by Claude, pending architect confirmation |
 
 > This document is the **single source of truth** for every agent (Developer, Evaluator, Tester).
 > Agents must read it before each task. If the code and this document disagree, the document wins
@@ -59,6 +61,7 @@ time, and the best time is saved as a high score.
 | Input | Effect |
 |---|---|
 | Right mouse button (click or hold) | Sets the player's move target to the cursor position. The browser context menu is disabled on the canvas. Only presses that start over the canvas count (v9): a press that starts in the bars beside the canvas never moves the player, even if it is then dragged onto the canvas. A hold that started on the canvas keeps working when dragged off it (toward the last position on the canvas) and through a restart, until the button is released anywhere. |
+| K key | Switches the skin (v14, 2.9). |
 | Space key | Blink (teleport) toward the current cursor position, up to 150 px (3 s cooldown). |
 | Left click on the Restart button (Game Over screen) | Starts a new run (v11). |
 
@@ -92,7 +95,7 @@ While **stunned**, all movement and blink input is ignored.
 | Projectile cleanup | Destroyed once fully outside the arena (plus 20 px margin) |
 | Projectile hit | Any player–projectile overlap = game over |
 | Base spawn interval | 1000 ms; the first projectile spawns 1.0 s into the run. `Spawner.update(dt, intervalMs)` takes the interval in **ms**, keeps leftover time, and reports one spawn per call; GameScene calls it again with `dt = 0` until it returns false, so long frames don't lose spawns |
-| Projectile spawn details | A uniformly random point anywhere along the arena's whole border (perimeter 2 × (1280 + 800) = 4160 px), so every spot on every side is equally likely; longer sides get proportionally more projectiles. One `rng()` value × perimeter, walked clockwise from the top-left corner. The projectile starts exactly on the edge. If the aim direction has zero length, aim at the arena center instead |
+| Projectile spawn details | A uniformly random point anywhere along the arena's whole border (perimeter 2 × (1280 + 800) = 4160 px), so every spot on every side is equally likely; longer sides get proportionally more projectiles. One `rng()` value × perimeter, walked clockwise from the top-left corner. The projectile starts outside that point (2.8 Start position, v13). If the aim direction has zero length, aim at the arena center instead |
 | Projectiles vs stun | Projectiles are lethal at all times, including while the player is stunned or immune (immunity only applies to walls) |
 | Frame time cap | `dt` passed to core is capped at **0.05 s** (50 ms) in GameScene. Longer frames (tab switch, hitch) run as 0.05 s, so the game slows down instead of jumping |
 | Difficulty step | Every 10 s: spawn interval × 0.9 (floor 250 ms), projectile speed × 1.1 (cap 2.5 × base) |
@@ -144,6 +147,7 @@ stunned if they touch the ring while trying to get out.
 - **F5:** Unbounded objects. Projectiles that leave the arena, or stun walls past their lifetime, are not destroyed.
 - **F6:** The player leaves the arena bounds.
 - **F8:** (v12) A projectile stops moving, or disappears inside the arena instead of flying all the way out (2.8; a Splitter turning into Shards is fine).
+- **F9:** (v13) The game feels like a waiting game: the pace limits in 2.8 are broken.
 - **F7:** Core game logic depends on Phaser (it would then be untestable). See 2.7.
 
 ### 2.7 Architecture rule
@@ -154,7 +158,7 @@ stunned if they touch the ring while trying to get out.
 - Time is passed in explicitly (`dt` in seconds). Core classes never read the clock themselves.
 - Randomness is passed in (`rng: () => number`) so it can be tested with fixed values.
 
-### 2.8 Projectile types (v12, planned: items 8-10)
+### 2.8 Projectile types (v12; item 8 built, items 9-10 planned)
 **Goal.** More kinds of projectiles to dodge, so the game is harder and less predictable. Everything
 else works as before: controls, stun ring, blink, score, spawn timing and the difficulty ramp.
 
@@ -172,14 +176,26 @@ else works as before: controls, stun ring, blink, score, spawn timing and the di
 |---|---|---|---|---|
 | **Bolt** | Small circle, radius 6 | Plain straight shot (the existing projectile) | 1.0x | Basic skillshot |
 | **Lance** | Long and thin: 100 long, 10 thick, points along its path | Fast; sidestep it | 1.5x | Nidalee's spear |
-| **Wave** | Wide bar across its path: 160 wide, 16 thick | Slow but wide; go around it or blink through it | 0.7x | Nami's tidal wave |
+| **Wave** | Wide bar across its path: 160 wide, 16 thick | Very wide; go around it or blink through it | 1.2x | Nami's tidal wave |
 | **Crescent** | Crescent, hit circle radius 14 | Comes back: crosses the map, turns around at the far edge and crosses back | 1.1x | Ahri's orb |
-| **Splitter** | Hexagon, hit circle radius 12 | After passing its aim point it splits into two Shards (triangles, hit circle radius 6) flying 90 degrees left and right | 0.9x (Shards 1.2x) | Vel'Koz's splitting shot |
+| **Splitter** | Hexagon, hit circle radius 12 | After passing its aim point it splits into two Shards (triangles, hit circle radius 6) flying 90 degrees left and right | 1.0x (Shards 1.2x) | Vel'Koz's splitting shot |
 | **Seeker star** | Four-point star, hit circle radius 9 | Changes direction once, halfway, toward where the player is then | 1.0x | Zoe's star |
 
 **Picking a type.** Every spawn picks one of the six launchable types (Shards only come from a Splitter) at random,
 all equally likely, from the first projectile of the run. One `rng()` value picks the type, then one picks the border
 point. The spawn timing is unchanged: one projectile per spawn, whatever its type. P bursts use the same rules.
+
+**Start position (v13).** The border point is picked as before (2.3), then the projectile's center is moved straight
+outward from that side until its whole shape, *in the direction it flies*, just touches that side from outside (so a Lance flying along
+a side starts about 5 px out, and one flying straight in starts 50 px out). It is aimed at the player from that final
+start position; since aim and offset depend on each other, iterate until they agree (within 0.01 px; a bounded number of steps). This applies to
+every type, replaces "starts exactly on the edge" in 2.3, and Shards are not affected.
+
+**Pace (v13): not a waiting game.** The player should always have something to react to.
+- No type is slower than 1.0x the base speed.
+- From the first projectile's arrival until the run ends, there are never more than 2.0 s in a row with no projectile overlapping the arena
+  (measured in simulation at 0-60 s and at the cap, with the player standing still at the center, edges, corners and random places; V19).
+- Every projectile starts entering the arena within 1.0 s of spawning (with a player who stands still).
 
 **Path rule.** Every projectile keeps flying until it leaves the arena. There is no range limit and no fading.
 
@@ -204,6 +220,23 @@ within `player radius + capsule radius` of the capsule's line. Drawn shapes must
 shape may extend at most 2 px past its hit shape.
 
 **Priorities for this phase:** 1. correct hits for every shape, 2. unique and readable shapes, 3. fairness, 4. looks.
+
+### 2.9 Skins (v14, item 11)
+A skin changes **only how the game looks**. Rules, sizes, hits, timing and input (apart from the K key) are identical in every skin.
+
+| Rule | Value |
+|---|---|
+| Skins | **Classic** (the existing look, unchanged) and **Binary** (1 and 0 design) |
+| Choosing | **K** switches skin at any time, including on the game-over screen and while stunned; one switch per press (key repeat ignored). It takes effect at once and never affects the run. A small `K: skin` hint is in the top right corner at 50% opacity; on the game-over screen it is drawn above the dark overlay at full opacity (architect) |
+| First start / saving | Binary on the first visit. The choice is saved in `localStorage` under `dodgeArena.skin` (`classic` or `binary`); a missing or unknown value means Binary; storage errors never stop the game |
+| Binary background | Near-black arena with faint columns of slowly drifting 0s and 1s, dim enough that they can't be mistaken for anything dangerous (opacity at most 15%) |
+| Binary player | A bright white-green `1` inside a circle outline that matches the hit circle; while stunned it shows `0` and changes color; immunity has its own look |
+| Binary projectiles | Made of 0s and 1s inside an outline that matches the hit shape (at most 2 px past it, 2.8). Each type keeps its own shape, color and digit pattern: Bolt is one `0`, Lance is a row of `1`s along its path, Wave is a bar of mixed `0`/`1` across it |
+| Binary ring | The band made of alternating 1s and 0s on a thin outline; arming, armed and spent look clearly different and the warning blink (2.4) is kept |
+| Binary HUD / Game over | Monospace, green; blink bar made of 0s that become 1s as it fills; same texts, positions and 50% HUD opacity; Restart button styled to match |
+| Readability | Danger must stand out: projectiles are brighter than the background and colored differently from the player. Drifting background digits never share projectile colors |
+| Performance | 100 mixed projectiles still at 50 fps or more (F2). Digits are pre-rendered or pooled, with nothing created per frame; switching skins many times leaks nothing |
+| Classes | `ISkin` is a small game-layer interface; `ClassicSkin` and `BinarySkin` implement it, `SkinManager` holds and saves the choice (through `IStorage`). `Renderer`, `HUD` and `GameOverScene` draw through the skin. Adding a skin must not require editing the other skins. `src/core` gets no skin code |
 
 ---
 
@@ -230,7 +263,7 @@ export interface IStorage { getItem(key: string): string | null; setItem(key: st
 
 Planned for v12 (small interfaces, so a type implements only what it needs):
 ```ts
-// Bounds gains: { kind: 'capsule'; ax: number; ay: number; bx: number; by: number; r: number }
+// Bounds (built in item 8): { kind: 'capsule'; ax: number; ay: number; bx: number; by: number; r: number }
 export interface ISplitting { takeChildren(): Projectile[]; }      // Splitter only
 export interface IRetargeting { retarget(playerPos: Vec2): void; } // Seeker star only
 ```
@@ -246,9 +279,9 @@ export interface IRetargeting { retarget(playerPos: Vec2): void; } // Seeker sta
 | `MovementController` | core/MovementController.ts | Computes the next position toward a target at a given speed |
 | `BlinkAbility` | core/BlinkAbility.ts | Tracks the blink cooldown and computes the landing point (before arena clamp) |
 | `StunStatus` | core/StunStatus.ts | Tracks the stun timer and the immunity timer |
-| `Lance` / `Wave` / `Crescent` / `Splitter` / `Shard` / `SeekerStar` (v12, planned) | core/projectiles/*.ts | Each holds only its own shape and behavior and extends `Projectile` (movement, removal). `Projectile` itself is the Bolt |
-| `ProjectileFactory` (v12, planned) | core/ProjectileFactory.ts | Picks a type at random (equal chances) and creates it. `Spawner` keeps the timing and border point, and gets the factory injected |
-| `Spawner` | core/Spawner.ts | Decides when to spawn a projectile, picks an edge point, and computes the aim velocity |
+| `Lance` / `Wave` / `Crescent` / `Splitter` / `Shard` / `SeekerStar` (v12; `Lance` and `Wave` built, the rest planned) | core/projectiles/*.ts | Each holds only its own shape and behavior and extends `Projectile` (movement, removal). `Projectile` itself is the Bolt |
+| `ProjectileFactory` (v12) | core/ProjectileFactory.ts | Picks a type at random (equal chances) and creates it. `Spawner` keeps the timing and border point, and gets the factory injected |
+| `Spawner` | core/Spawner.ts | Decides when to spawn a projectile, picks a border point, and finds the start position and aim direction (2.8). The factory applies the speed and shape |
 | `capFrameDt` (function) | core/frameTime.ts | Frame step 0: `min(deltaMs / 1000, 0.05)`, 0 for NaN or negative |
 | `moveProjectiles` (function) | core/projectileSteps.ts | Frame step 5: moves projectiles |
 | `removeOutsideProjectiles` (function) | core/projectileSteps.ts | End of frame step 6: returns the projectiles still inside the arena + margin |
@@ -259,6 +292,8 @@ export interface IRetargeting { retarget(playerPos: Vec2): void; } // Seeker sta
 | `CollisionSystem` | core/CollisionSystem.ts | Geometry tests (circle–circle, circle–rect, circle–ring, swept) and reporting of hits |
 | `ScoreManager` | core/ScoreManager.ts | Tracks survival time and loads/saves the high score through an injected `IStorage` |
 | `InputHandler` | game/InputHandler.ts | Converts Phaser pointer/keyboard events into `move(target)` and `blink(cursor)` commands |
+| `ISkin` / `ClassicSkin` / `BinarySkin` (v14) | game/skins/*.ts | How things look in one skin (colors, shapes, text style) |
+| `SkinManager` (v14) | game/skins/SkinManager.ts | Which skin is active; switches, loads and saves the choice |
 | `Renderer` | game/Renderer.ts | Draws the entities as shapes |
 | `DebugTools` | game/DebugTools.ts | Dev builds only (`import.meta.env.DEV`): FPS counter text in the bottom-left corner (from `game.loop.actualFps`, refreshed every 0.25 s) and the **P** key, which asks GameScene to spawn 100 projectiles at once through the normal `Spawner.spawn` with the current speed (one burst per key press; held-key repeats ignored). Burst projectiles aim at the player like normal spawns and do not change the Spawner timer. Presses during the game-over screen are discarded (only the effect matters: they never spawn anything). The FPS refresh uses real (uncapped) frame time. Created by GameScene only in dev builds, so production builds have neither |
 | `HUD` | game/HUD.ts | Draws the time, the high score, and the blink cooldown |
@@ -280,7 +315,8 @@ classDiagram
     class Entity { <<abstract>> +id: number +position: Vec2 }
     class Player { +radius +alive +setTarget(p) +stop() +blink(cursor) bool +blinkRemaining() +applyStun(wall) bool +update(dt) +getBounds() }
     class Hazard { <<abstract>> +getBounds() }
-    class Projectile { +velocity: Vec2 +radius +update(dt) +isOutside(arena) }
+    class ProjectileFactory { +pick(rng) ProjectileType +create(type, position, direction, speed) Projectile }
+    class Projectile { +velocity: Vec2 +radius +reach +update(dt) +isOutside(arena) }
     class StunWall { +radius +thickness +stunDuration +armTime +age +remaining +spent +isArmed() +update(dt) +isExpired() +markSpent() +getBounds() RingBounds }
 
     class MovementController { +speed +step(from, target, dt) Vec2 }
@@ -383,7 +419,7 @@ Each agent writes its report to `logs/NN-<feature>-<agent>.md`
 **Programmer in the loop for projectile types (v12).** Items 8-10 are built one at a time. After each one the
 architect plays the game before the next starts, and answers: Is every type easy to recognize? Can each be dodged
 by walking, or by blinking? Does each feel different? Does any sit still or vanish inside the map?
-Changes go into this document first, then back to the Developer. The automated checks are V15-V17; the human check is V18.
+Changes go into this document first, then back to the Developer. The automated checks are V15-V17 and V19; the human check is V18.
 
 ### 4.2 Agent specifications
 The agents are defined in `.claude/agents/`. Each has **one responsibility** and **only the tools
@@ -392,7 +428,7 @@ that responsibility needs**. This is SRP and ISP applied to the agents themselve
 | Agent | Responsibility | Tools | May edit source code? | Output |
 |---|---|---|---|---|
 | **developer** | Implement exactly one feature or class as specified here, with its unit tests | Read, Write, Edit, Glob, Grep, Bash | Yes | Plan, changed files mapped to doc sections, log file |
-| **evaluator** | Verify the code matches this document: SRP, ISP, UML signatures, rules in 2.3, failure conditions in 2.6, architecture rule 2.7 | Read, Glob, Grep, Bash (read-only commands) | No (only its log file) | PASS/FAIL with file:line reasons |
+| **evaluator** | Verify the code matches this document: SRP, ISP, UML signatures, rules in 2.3, failure conditions in 2.6, architecture rule 2.7, and that it does not feel like a waiting game (2.8 Pace, V19) | Read, Glob, Grep, Bash (read-only commands, plus scratch simulations in the system temp folder) | No (only its log file) | PASS/FAIL with file:line reasons |
 | **tester** | Build, run the unit tests, and check every validation criterion in 4.3 that applies to the feature | Read, Glob, Grep, Bash | No (only its log file) | PASS/FAIL per criterion, bug list |
 
 ### 4.3 Validation criteria
@@ -415,6 +451,8 @@ that responsibility needs**. This is SRP and ISP applied to the agents themselve
 | V15 | Every type has its own shape, size, speed and ability from 2.8; all types are equally likely from the first spawn, checked with a fixed `rng` | Unit test |
 | V16 | Paths: never stationary, every type follows its 2.8 path all the way out, none disappears inside the arena, all are eventually removed, only when fully outside (F5, F8) | Unit test + long simulation |
 | V17 | Every shape kills on touch (also while stunned or immune) and never misses or falsely hits, compared with a brute-force check (F3) | Unit test + simulation |
+| V19 | Pace: the limits in 2.8 hold, shown by a simulation of several runs (0-60 s and at the cap) and by the type speeds | Evaluator (simulation) and unit test for the speeds; the feel itself is confirmed by the human in V18 |
+| V20 | Skins: K switches and saves, bad or blocked storage is safe, gameplay is identical in both, Classic looks as before | Unit test (SkinManager) + browser; looks and readability confirmed by the human |
 | V18 | Each type is recognizable, dodgeable and fun; frame rate still good with a P burst of mixed types (F2) | Human, after each of items 8-10 |
 
 ---
@@ -430,6 +468,7 @@ that responsibility needs**. This is SRP and ISP applied to the agents themselve
 8. (v12) Base for projectile types: capsule hits, `ProjectileFactory`; Bolt, Lance and Wave (until items 9-10 the factory picks only among the types built so far).
 9. (v12) Crescent and Seeker star.
 10. (v12) Splitter and Shard.
+11. (v14) Skins: Classic and Binary (built before 9-10; those items then add their drawings to both skins).
 
 ## 6. Open questions (to be resolved in later revisions)
 - Should a held right button keep updating the target? (v1: **yes**.)

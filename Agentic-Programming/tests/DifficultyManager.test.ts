@@ -113,12 +113,12 @@ describe('speed is fixed at spawn: existing projectiles keep their speed (doc 2.
     const spawner = new Spawner(ARENA);
     const target = { x: 640, y: 400 };
     const speedAt = (t: number) => PROJECTILE.baseSpeed * dm.speedMultiplier(t);
-    const old = spawner.spawn(target, speedAt(9.95), scriptedRng([0.1]));
+    const old = spawner.spawn(target, speedAt(9.95), scriptedRng([0, 0.1]));
     const before = { ...old.velocity };
 
     const projectiles = [old];
     moveProjectiles(projectiles, 0.05); // time passes into level 1
-    const fresh = spawner.spawn(target, speedAt(10), scriptedRng([0.1]));
+    const fresh = spawner.spawn(target, speedAt(10), scriptedRng([0, 0.1]));
     projectiles.push(fresh);
     moveProjectiles(projectiles, 0.05);
 

@@ -5,6 +5,7 @@ import { Player } from '../../core/Player';
 import { StunWall } from '../../core/StunWall';
 import { WallSpawner } from '../../core/WallSpawner';
 import { Projectile } from '../../core/Projectile';
+import { ProjectileFactory } from '../../core/ProjectileFactory';
 import { Spawner } from '../../core/Spawner';
 import { CollisionSystem } from '../../core/CollisionSystem';
 import { resolveWallStun } from '../../core/wallStun';
@@ -17,6 +18,8 @@ import { InputHandler } from '../InputHandler';
 import { PointerState } from '../PointerState';
 import { Renderer } from '../Renderer';
 import { DebugTools } from '../DebugTools';
+import type { ISkin } from '../skins/ISkin';
+import type { SkinManager } from '../skins/SkinManager';
 import type { GameOverData } from './GameOverScene';
 
 /**
@@ -43,14 +46,11 @@ export class GameScene extends Phaser.Scene {
   private sessionHigh = 0;
   private readonly rng: () => number = Math.random;
 
-  constructor() {
+  constructor(private readonly skins: SkinManager<ISkin>) {
     super('GameScene');
   }
 
   create(): void {
-    this.add.rectangle(ARENA.width / 2, ARENA.height / 2, ARENA.width, ARENA.height, 0x1b1f2a)
-      .setStrokeStyle(2, 0x3a4256);
-
     // Every run starts from a clean state (fields are not re-initialized by a scene restart).
     this.score = new ScoreManager(new BrowserStorage(), this.sessionHigh);
     this.difficulty = new DifficultyManager();
@@ -58,7 +58,7 @@ export class GameScene extends Phaser.Scene {
     this.walls = [];
     this.projectiles = [];
     this.wallSpawner = new WallSpawner();
-    this.spawner = new Spawner(ARENA);
+    this.spawner = new Spawner(ARENA, new ProjectileFactory());
     this.collision = new CollisionSystem();
     // Attached before InputHandler, which reads it.
     PointerState.attach(this);
@@ -71,8 +71,8 @@ export class GameScene extends Phaser.Scene {
         this.player.blink(cursor); // ignored while stunned or dead
       },
     });
-    this.entityRenderer = new Renderer(this);
-    this.hud = new HUD(this);
+    this.entityRenderer = new Renderer(this, this.skins);
+    this.hud = new HUD(this, this.skins);
     this.draw();
     // Dev builds only (doc 3.2, V14). The old instance's text and key listener die with the
     // previous scene run, so restart creates exactly one.
@@ -140,6 +140,7 @@ export class GameScene extends Phaser.Scene {
   /** Doc 3.5 step 6: ends the run. Phaser pauses and launches before the next frame's update. */
   private endRun(): void {
     this.player.stop();
+    this.hud.hideHint();
     const newHigh = this.score.commit();
     this.sessionHigh = this.score.high;
     const data: GameOverData = { time: this.score.time, high: this.score.high, newHigh };

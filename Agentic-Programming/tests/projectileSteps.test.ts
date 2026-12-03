@@ -2,6 +2,7 @@ import { moveProjectiles, removeOutsideProjectiles, resolveProjectileHit } from 
 import { Projectile } from '../src/core/Projectile';
 import { Player } from '../src/core/Player';
 import { StunWall } from '../src/core/StunWall';
+import { LAUNCHABLE_TYPES, ProjectileFactory } from '../src/core/ProjectileFactory';
 import { Spawner } from '../src/core/Spawner';
 import { CollisionSystem } from '../src/core/CollisionSystem';
 import { capFrameDt } from '../src/core/frameTime';
@@ -84,7 +85,7 @@ describe('projectiles pass over walls (doc 2.3 "Projectile vs walls")', () => {
       expect(p.velocity).toEqual(v);
       expect(p.position.x).toBeCloseTo(start.x + v.x * t, 9);
       expect(p.position.y).toBeCloseTo(start.y + v.y * t, 9);
-      const touchingBand = cs.circleRing(p.getBounds(), wall.getBounds());
+      const touchingBand = cs.circleRing({ kind: 'circle', ...p.position, r: p.radius }, wall.getBounds());
       if (touchingBand && !wasTouching) bandCrossings++;
       if (touchingBand) insideWallFrames++;
       wasTouching = touchingBand;
@@ -230,7 +231,7 @@ describe('resolveProjectileHit (doc 3.5 step 6, V8, F3)', () => {
 describe('long simulated run (F5: projectile count stays bounded)', () => {
   function simulate(seconds: number, dtFor: (i: number) => number, seed: number, movePlayer: boolean) {
     const rng = seededRng(seed);
-    const spawner = new Spawner(ARENA);
+    const spawner = new Spawner(ARENA, new ProjectileFactory([LAUNCHABLE_TYPES[0]])); // Bolts only; ProjectileTypes.test.ts mixes types
     const player = new Player();
     let projectiles: Projectile[] = [];
     let spawned = 0;

@@ -1,4 +1,4 @@
-/** Game constants from DEVELOPMENT_DOC.md sections 2.2 to 2.4 (v11). Pure data, no Phaser. */
+/** Game constants from DEVELOPMENT_DOC.md sections 2.2 to 2.4 and 2.8 (v13). Pure data, no Phaser. */
 export const ARENA = { width: 1280, height: 800 } as const;
 
 /** Arena size type, used by classes that clamp or test against the arena. */
@@ -43,6 +43,11 @@ export const PROJECTILE = {
   baseInterval: 1000,    // ms between spawns; the first spawn is at 1.0 s
 } as const;
 
+/** Projectile types (doc 2.8). Sizes are full sizes, rounded ends included; `speed` multiplies the base speed. */
+export const BOLT = { speed: 1.0 } as const;
+export const LANCE = { length: 100, thickness: 10, speed: 1.5 } as const;
+export const WAVE = { length: 160, thickness: 16, speed: 1.2 } as const;
+
 /** Frame time cap (doc 2.3 v6, 3.5 step 0): dt passed to core is at most 0.05 s. */
 export const FRAME = {
   maxDt: 0.05,           // s
@@ -73,7 +78,8 @@ export const GAME_OVER = {
   ignorePresses: 0.3,      // s after the screen opens, so a click made while dying does not restart
 } as const;
 
-/** Spawner guard (doc 2.3 "Spawner guard (v8)"): intervals below 1 ms are treated as 1 ms. */
+/** Spawner: intervals below 1 ms count as 1 ms (doc 2.3 v8); steps for the start offset (doc 2.8 v13). */
 export const SPAWNER = {
   minInterval: 1,          // ms
+  offsetSteps: 30,         // halvings of at most 80 px: far below the 0.01 px of doc 2.8
 } as const;

@@ -1,6 +1,7 @@
-import { Projectile } from './Projectile';
+import type { Projectile } from './Projectile';
+import { ProjectileFactory, type ProjectileType } from './ProjectileFactory';
 import type { Vec2 } from './interfaces';
-import { ARENA, PROJECTILE, SPAWNER, type ArenaSize } from './config';
+import { ARENA, SPAWNER, type ArenaSize } from './config';
 
 /** Tolerance (s) so that e.g. 20 frames of 0.05 s reach exactly 1.0 s despite float rounding. */
 const EPSILON = 1e-9;
@@ -20,7 +21,7 @@ export class Spawner {
 
   constructor(
     private readonly arena: ArenaSize = ARENA,
-    readonly radius: number = PROJECTILE.radius,
+    private readonly factory: ProjectileFactory = new ProjectileFactory(),
   ) {}
 
   /**
@@ -40,35 +41,66 @@ export class Spawner {
   }
 
   /**
-   * Picks one uniformly random point along the arena's whole border (one `rng` call mapped onto
-   * the perimeter, 2 * (width + height) = 4160 px at 1280x800), so every spot is equally likely
-   * and longer sides get proportionally more projectiles (doc 2.3 v6). The projectile starts
-   * exactly on the edge and flies at `speed` px/s toward `target` as it is now. If that aim has
-   * zero length, it aims at the arena center instead.
+   * First the factory picks the type (one `rng` call, doc 2.8), then one `rng` call picks a uniformly
+   * random point along the arena's whole border (perimeter 4160 px at 1280x800, doc 2.3 v6).
+   * The projectile starts just outside that point (doc 2.8 v13) and flies toward `target` as it is
+   * now, at `speed` (px/s) times the type's own factor.
    */
   spawn(target: Vec2, speed: number, rng: () => number): Projectile {
-    const start = this.edgePoint(rng);
-    let dir = this.normalize({ x: target.x - start.x, y: target.y - start.y });
-    if (!dir) {
-      const center = { x: this.arena.width / 2, y: this.arena.height / 2 };
-      dir = this.normalize({ x: center.x - start.x, y: center.y - start.y }) ?? { x: 0, y: 1 };
+    const type = this.factory.pick(rng);
+    const { point, outward } = this.edgePoint(rng);
+    const offset = this.startOffset(type, point, outward, target);
+    const start = this.pointOutside(point, outward, offset);
+    return this.factory.create(type, start, this.aim(start, target), speed);
+  }
+
+  /**
+   * Doc 2.8 Start position: how far outward the center must go so that the shape, turned the way it
+   * will fly, just touches its side. Offset and aim depend on each other, so the offset is found by
+   * halving a range. At `type.reach` the shape is always fully outside, and `high` only ever moves to
+   * offsets that are also fully outside: the result is safe for any target. Both ends always close in
+   * on each other; for targets inside the arena the aim changes smoothly, so they meet where the
+   * shape touches its side.
+   */
+  private startOffset(type: ProjectileType, point: Vec2, outward: Vec2, target: Vec2): number {
+    let low = 0;
+    let high = type.reach;
+    for (let i = 0; i < SPAWNER.offsetSteps; i++) {
+      const mid = (low + high) / 2;
+      const direction = this.aim(this.pointOutside(point, outward, mid), target);
+      if (type.extentAlong(direction, outward) <= mid) high = mid;
+      else low = mid;
     }
-    return new Projectile(start, { x: dir.x * speed, y: dir.y * speed }, this.radius);
+    return high;
+  }
+
+  private pointOutside(point: Vec2, outward: Vec2, offset: number): Vec2 {
+    return { x: point.x + outward.x * offset, y: point.y + outward.y * offset };
+  }
+
+  /** Unit vector from `start` to `target`; toward the arena center when they are the same point. */
+  private aim(start: Vec2, target: Vec2): Vec2 {
+    const center = { x: this.arena.width / 2, y: this.arena.height / 2 };
+    return this.normalize({ x: target.x - start.x, y: target.y - start.y })
+      ?? this.normalize({ x: center.x - start.x, y: center.y - start.y })
+      ?? { x: 0, y: 1 };
   }
 
   /**
    * Maps one rng value onto the border, walking clockwise from the top-left corner:
    * top (left to right), right (top to bottom), bottom (right to left), left (bottom to top).
+   * `outward` is the direction away from the arena on that side; a corner belongs to the side that starts there.
    * Corners: 0 -> (0, 0), W -> (W, 0), W + H -> (W, H), 2W + H -> (0, H).
    */
-  private edgePoint(rng: () => number): Vec2 {
+  private edgePoint(rng: () => number): { point: Vec2; outward: Vec2 } {
     const { width: w, height: h } = this.arena;
     const perimeter = 2 * (w + h);
-    const d = Math.min(1, Math.max(0, rng())) * perimeter;
-    if (d < w) return { x: d, y: 0 };
-    if (d < w + h) return { x: w, y: d - w };
-    if (d < 2 * w + h) return { x: w - (d - w - h), y: h };
-    return { x: 0, y: Math.max(0, h - (d - 2 * w - h)) };
+    const roll = rng();
+    const d = (roll > 0 ? Math.min(1, roll) : 0) * perimeter; // NaN counts as 0
+    if (d < w) return { point: { x: d, y: 0 }, outward: { x: 0, y: -1 } };
+    if (d < w + h) return { point: { x: w, y: d - w }, outward: { x: 1, y: 0 } };
+    if (d < 2 * w + h) return { point: { x: w - (d - w - h), y: h }, outward: { x: 0, y: 1 } };
+    return { point: { x: 0, y: Math.max(0, h - (d - 2 * w - h)) }, outward: { x: -1, y: 0 } };
   }
 
   private normalize(v: Vec2): Vec2 | null {
