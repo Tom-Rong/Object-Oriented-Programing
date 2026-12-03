@@ -12,7 +12,7 @@
 | v8 | 2026-12-01 | Item 5 details (defaults chosen by Claude, confirmed by the architect): difficulty is a step function of run time (`level = floor(elapsed / 10)`), applied to projectiles at spawn time only; `Spawner` treats intervals below 1 ms as 1 ms so the catch-up loop is bounded; dev-only `DebugTools` (P key: 100 projectiles; FPS counter bottom-left) |
 | v9 | 2026-12-02 | Item 6. Architect: the dash is now a **teleport (blink)**, modeled on Flash from League of Legends; `DashAbility` becomes `BlinkAbility`. Details (defaults chosen by Claude, confirmed by the architect): nothing between the start and the landing point matters (rings and projectiles are passed over), only the landing spot counts; a closer cursor gives a shorter blink; a blink clears the move target. Range stays 150 px (confirmed by the architect). Fix: hits are checked before off-screen projectiles are removed (`updateProjectiles` split into `moveProjectiles` and `removeOutsideProjectiles`). Right-click presses that start outside the canvas are ignored (2.1) |
 | v10 | 2026-12-02 | Item 7 (score, HUD, screens) details, defaults chosen by Claude, confirmed by the architect (2.3 "Score details", "HUD", "Screens"). `ScoreManager.time` replaces GameScene's `elapsed`. New `IStorage`, `BrowserStorage`, `PointerState`. The interim game over is removed. Architect: time at the bottom, cooldown and game over go ahead; **no restart for now**; HUD 50% see-through. MenuScene is deferred too (not in the architect's list) |
-| v11 | 2026-12-03 | Architect: the game-over screen gets a **Restart button** (2.3 Screens). MenuScene is still not built. Button details (left click only, 0.3 s delay, no keyboard key) are defaults chosen by Claude, pending architect confirmation |
+| v11 | 2026-12-03 | Architect: the game-over screen gets a **Restart button** (2.3 Screens). MenuScene is still not built. Button details (left click only, 0.3 s delay, no keyboard key) are defaults chosen by Claude, confirmed by the architect |
 
 > This document is the **single source of truth** for every agent (Developer, Evaluator, Tester).
 > Agents must read it before each task. If the code and this document disagree, the document wins
@@ -329,12 +329,12 @@ that responsibility needs**. This is SRP and ISP applied to the agents themselve
 | V6 | Stun: 1.0 s stun, frozen in place (position unchanged by the stun), 1.5 s immunity, each wall stuns at most once, no stun-lock (F4) | Unit test |
 | V7 | Projectiles are removed outside the arena + 20 px, and walls are removed after 4 s (F5) | Unit test |
 | V13 | Wall spawning: every 10 s, a ring centered on the player's position (radius 150, band 8), only one wall at a time; no stun during the 0.3 s warning; touching the band from inside or outside stuns, the open inside does not (2.4) | Unit test |
-| V14 | F2: with 100 projectiles on screen the game stays at ≥ ~50 fps. Dev builds only: pressing **P** spawns 100 projectiles at once, and an FPS counter is shown in a corner (both hidden in production builds, `import.meta.env.DEV`) | Human, using the debug key; the result is written in the tester log. Item 5: architect reports the fps with a P burst is fine |
+| V14 | F2: with 100 projectiles on screen the game stays at ≥ ~50 fps. Dev builds only: pressing **P** spawns 100 projectiles at once, and an FPS counter is shown in a corner (both hidden in production builds, `import.meta.env.DEV`) | Human, using the debug key; the result is written in the tester log. Item 5: architect reports the fps with a P burst is fine. 2026-12-03: architect reports the frame rate is good in the finished game (no number given) |
 | V8 | A fast projectile cannot tunnel through the player (F3) | Unit test with a swept check |
 | V9 | Difficulty: base values for 0–10 s, × 0.9 / × 1.1 per 10 s step, interval floor 250 ms, speed cap 2.5×, existing projectiles keep their speed; Spawner guard for tiny intervals (2.3) | Unit test |
 | V10 | High score persists through the `IStorage` mock and in the browser | Unit test + manual |
 | V11 | The player stays inside the arena (F6) | Unit test |
-| V12 | Manual play-through: all controls work, game over works, restart works | Human. 2026-12-03: architect reports the Restart button works; the rest of the play-through is not recorded yet |
+| V12 | Manual play-through: all controls work, game over works, restart works | Human. 2026-12-03: architect reports the Restart button works and the game works fine |
 
 ---
 
@@ -353,4 +353,3 @@ that responsibility needs**. This is SRP and ISP applied to the agents themselve
   revisit the 10 s wall spawn check from v4.
 - `CollisionSystem.circleRect` is unused since v7 (no rect hazards). Keep it for future hazard types or drop it.
 - Not built, by decision of the architect: MenuScene. UC1 (start from menu) in 3.4, `MenuScene` in 3.2 and "Menu" in section 5 item 7 do not apply; the page opens straight into a run.
-- Item 7: confirm the v11 Restart button defaults in 2.3 (Screens).
