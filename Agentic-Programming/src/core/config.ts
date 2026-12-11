@@ -47,6 +47,10 @@ export const PROJECTILE = {
 export const BOLT = { speed: 1.0 } as const;
 export const LANCE = { length: 100, thickness: 10, speed: 1.5 } as const;
 export const WAVE = { length: 160, thickness: 16, speed: 1.2 } as const;
+/** Crescent (v16: radius 18, larger than the player's 14): crosses, turns once past the far edge, flies back to a point 200 px along its starting side. */
+export const CRESCENT = { radius: 18, speed: 1.1, returnShift: 200 } as const;
+/** Seeker star: turns once, halfway to its aim point, toward the player, unless the player is closer than 120 px. */
+export const SEEKER = { radius: 9, speed: 1.0, noTurnDistance: 120 } as const;
 
 /** Frame time cap (doc 2.3 v6, 3.5 step 0): dt passed to core is at most 0.05 s. */
 export const FRAME = {

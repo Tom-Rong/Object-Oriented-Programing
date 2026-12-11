@@ -51,7 +51,13 @@ export class Spawner {
     const { point, outward } = this.edgePoint(rng);
     const offset = this.startOffset(type, point, outward, target);
     const start = this.pointOutside(point, outward, offset);
-    return this.factory.create(type, start, this.aim(start, target), speed);
+    return this.factory.create(type, start, this.aim(start, target), speed, this.aimPoint(start, target));
+  }
+
+  /** The point `aim` heads for: `target`, or the arena center when that gives no direction. */
+  private aimPoint(start: Vec2, target: Vec2): Vec2 {
+    if (this.normalize({ x: target.x - start.x, y: target.y - start.y })) return { x: target.x, y: target.y };
+    return { x: this.arena.width / 2, y: this.arena.height / 2 };
   }
 
   /**

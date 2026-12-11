@@ -128,7 +128,7 @@ describe('Spawner.spawn: uniform border point, start outside (doc 2.3 spawn deta
     const rng = scriptedRng([BOLT_ROLL, 0.3]);
     s.spawn(center, SPEED, rng);
     expect(rng.calls).toBe(2);
-    const order = s.spawn(center, SPEED, scriptedRng([0.5, 0.25])); // 0.5 = Lance, 0.25 = (1040, 0)
+    const order = s.spawn(center, SPEED, scriptedRng([0.3, 0.25])); // 0.3 = Lance, 0.25 = (1040, 0)
     expect(order).toBeInstanceOf(Lance);
     expect(order.position.x).toBe(1040); // y: see ProjectileTypes.test.ts "start position"
   });

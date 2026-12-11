@@ -6,6 +6,7 @@ import { capsuleAt, capsuleExtent, halfLine, unitVector } from './capsule';
 
 /** Doc 2.8: a wide capsule lying across its path (a to b is a quarter turn clockwise on screen from the path). */
 export class Wave extends Projectile {
+  override readonly kind = 'wave';
   private readonly half: Vec2;
 
   constructor(position: Vec2, velocity: Vec2) {

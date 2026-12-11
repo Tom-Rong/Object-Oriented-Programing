@@ -6,6 +6,7 @@ import { capsuleAt, capsuleExtent, halfLine, unitVector } from './capsule';
 
 /** Doc 2.8: a long, thin capsule that points along its path (end b is the tip). */
 export class Lance extends Projectile {
+  override readonly kind = 'lance';
   private readonly half: Vec2;
 
   constructor(position: Vec2, velocity: Vec2) {

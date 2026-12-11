@@ -16,6 +16,8 @@
 | v12 | 2026-12-03 | Design phase 2. Architect: projectiles of different lengths and sizes, inspired by popular League of Legends skills to dodge; unique shapes and abilities (no copies); a touch works as before; projectiles must not just sit mid-map and disappear, they fly all the way across the map; every type is simply a possible projectile from the start of a run (no boss-like unlocks); validation stays programmer in the loop. New 2.8, F8, V15-V18, backlog items 8-10. **Not built yet.** The types are confirmed by the architect; remaining numbers and details are defaults chosen by Claude |
 | v13 | 2026-12-03 | Architect, after playing item 8: projectiles must not appear half inside the map (they start fully outside); Wave is faster ("it feels like I am waiting forever"); the game must not feel like a waiting game, and the Evaluator checks this (2.8 Pace, F9, V19). Numbers (Wave 0.7x to 1.2x, Splitter 0.9x to 1.0x, pace limits) are defaults chosen by Claude |
 | v14 | 2026-12-03 | Architect: a different skin for the game with a 1 and 0 (binary) design. New 2.9, V20, backlog item 11 (built before items 9-10). Details (K key, both skins kept, Binary first, colors) are defaults chosen by Claude, pending architect confirmation |
+| v15 | 2026-12-03 | Architect: start item 9 (Crescent and Seeker star). Added how both look in each skin and the exact turn rules (2.8 Turn details, 2.9); these are defaults chosen by Claude, pending architect confirmation |
+| v16 | 2026-12-10 | Architect, after playing item 9: "the crescent needs to be a bit larger than the normal circle"; the Binary skin is liked. Crescent hit circle radius 14 → 18 (larger than the player's 14) and a thicker crescent shape (the numbers are defaults chosen by Claude). Recorded the developer's choices from item 9 (architect: yes): `aimPoint` for `create`, frame step 5b `retargetProjectiles`, `lastMove` for hits, `kind` for drawings, and Crescent edge cases |
 
 > This document is the **single source of truth** for every agent (Developer, Evaluator, Tester).
 > Agents must read it before each task. If the code and this document disagree, the document wins
@@ -177,7 +179,7 @@ else works as before: controls, stun ring, blink, score, spawn timing and the di
 | **Bolt** | Small circle, radius 6 | Plain straight shot (the existing projectile) | 1.0x | Basic skillshot |
 | **Lance** | Long and thin: 100 long, 10 thick, points along its path | Fast; sidestep it | 1.5x | Nidalee's spear |
 | **Wave** | Wide bar across its path: 160 wide, 16 thick | Very wide; go around it or blink through it | 1.2x | Nami's tidal wave |
-| **Crescent** | Crescent, hit circle radius 14 | Comes back: crosses the map, turns around at the far edge and crosses back | 1.1x | Ahri's orb |
+| **Crescent** | Crescent, hit circle radius 18 (v16, was 14) | Comes back: crosses the map, turns around at the far edge and crosses back | 1.1x | Ahri's orb |
 | **Splitter** | Hexagon, hit circle radius 12 | After passing its aim point it splits into two Shards (triangles, hit circle radius 6) flying 90 degrees left and right | 1.0x (Shards 1.2x) | Vel'Koz's splitting shot |
 | **Seeker star** | Four-point star, hit circle radius 9 | Changes direction once, halfway, toward where the player is then | 1.0x | Zoe's star |
 
@@ -206,6 +208,20 @@ every type, replaces "starts exactly on the edge" in 2.3, and Shards are not aff
 | Splitter | Splits once, 250 px after passing the aim point, and is replaced by its two Shards, which fly straight until they leave the arena. If it leaves the arena first, it does not split |
 | Seeker star | Halfway to the aim point it turns once toward the player's current position, then flies straight across and out. If the player is closer than 120 px at that moment it does not turn |
 
+**Turn details (v15).**
+- *Crescent:* "past the far arena edge" means its center is outside the arena after having been inside it, on whichever side it
+  leaves by. It then aims once at the return point (Path table), does not depend on the player, and keeps its speed.
+  It must not be removed before it turns, and it is removed normally after the return trip.
+- *Seeker star:* it turns once it has flown half the distance from its start to its aim point. It decides only once: if the
+  player is closer than 120 px then, it never turns (exactly 120 px turns). The player position is passed in through `IRetargeting`.
+  Its aim point is given at creation (`create(type, position, direction, speed, aimPoint?)`; the Spawner passes its
+  target, or the arena center when the target gives no direction).
+- *Crescent edge cases (v16):* its starting side is the side its start position is outside of; at the exact middle of a
+  side it goes toward the larger coordinate; one created inside the arena (tests only) uses the nearest side; one whose
+  center never gets inside never turns and is removed normally. Crossing a corner of the arena within one frame counts as having been inside.
+- *Hits after a turn (v16):* each projectile records `lastMove`, its straight move in the last frame, and the hit check
+  uses it (not `velocity × dt`, which is wrong in the frame it turns).
+
 - A projectile is always moving. It never stops, waits or disappears inside the arena (F8). The only change inside
   the arena is a Splitter being replaced by its Shards.
 - A projectile is removed as before, once it is *fully* outside plus 20 px (its farthest point from its center
@@ -232,6 +248,7 @@ A skin changes **only how the game looks**. Rules, sizes, hits, timing and input
 | Binary background | Near-black arena with faint columns of slowly drifting 0s and 1s, dim enough that they can't be mistaken for anything dangerous (opacity at most 15%) |
 | Binary player | A bright white-green `1` inside a circle outline that matches the hit circle; while stunned it shows `0` and changes color; immunity has its own look |
 | Binary projectiles | Made of 0s and 1s inside an outline that matches the hit shape (at most 2 px past it, 2.8). Each type keeps its own shape, color and digit pattern: Bolt is one `0`, Lance is a row of `1`s along its path, Wave is a bar of mixed `0`/`1` across it |
+| Crescent and Seeker star (v15) | Classic: a crescent with its own color, and a four-point star with its own color. Binary: the Crescent is an arc of alternating `0`/`1`, the Seeker star is a `1` inside a four-point star outline. Both have colors no other type uses, rotate to show their direction, and the Seeker star looks different (dimmer trail or outline) after its turn decision. Shapes match the hit circle as 2.8 requires. A faint ring shows each full hit circle. **v16 (architect):** the Crescent is drawn clearly larger than the player circle and its crescent shape is thick (filling most of its hit circle), not a thin sliver; the Binary skin is liked |
 | Binary ring | The band made of alternating 1s and 0s on a thin outline; arming, armed and spent look clearly different and the warning blink (2.4) is kept |
 | Binary HUD / Game over | Monospace, green; blink bar made of 0s that become 1s as it fills; same texts, positions and 50% HUD opacity; Restart button styled to match |
 | Readability | Danger must stand out: projectiles are brighter than the background and colored differently from the player. Drifting background digits never share projectile colors |
@@ -279,11 +296,12 @@ export interface IRetargeting { retarget(playerPos: Vec2): void; } // Seeker sta
 | `MovementController` | core/MovementController.ts | Computes the next position toward a target at a given speed |
 | `BlinkAbility` | core/BlinkAbility.ts | Tracks the blink cooldown and computes the landing point (before arena clamp) |
 | `StunStatus` | core/StunStatus.ts | Tracks the stun timer and the immunity timer |
-| `Lance` / `Wave` / `Crescent` / `Splitter` / `Shard` / `SeekerStar` (v12; `Lance` and `Wave` built, the rest planned) | core/projectiles/*.ts | Each holds only its own shape and behavior and extends `Projectile` (movement, removal). `Projectile` itself is the Bolt |
+| `Lance` / `Wave` / `Crescent` / `Splitter` / `Shard` / `SeekerStar` (v12; `Lance`, `Wave`, `Crescent` and `SeekerStar` built, the rest planned) | core/projectiles/*.ts | Each holds only its own shape and behavior and extends `Projectile` (movement, removal). `Projectile` itself is the Bolt |
 | `ProjectileFactory` (v12) | core/ProjectileFactory.ts | Picks a type at random (equal chances) and creates it. `Spawner` keeps the timing and border point, and gets the factory injected |
 | `Spawner` | core/Spawner.ts | Decides when to spawn a projectile, picks a border point, and finds the start position and aim direction (2.8). The factory applies the speed and shape |
 | `capFrameDt` (function) | core/frameTime.ts | Frame step 0: `min(deltaMs / 1000, 0.05)`, 0 for NaN or negative |
 | `moveProjectiles` (function) | core/projectileSteps.ts | Frame step 5: moves projectiles |
+| `retargetProjectiles` (function, v16) | core/projectileSteps.ts | Frame step 5b: calls `retarget(playerPos)` on every projectile that implements `IRetargeting` |
 | `removeOutsideProjectiles` (function) | core/projectileSteps.ts | End of frame step 6: returns the projectiles still inside the arena + margin |
 | `resolveProjectileHit` (function) | core/projectileSteps.ts | Frame step 6: swept player-vs-projectile check; on a hit sets `player.alive = false` and returns the projectile |
 | `resolveWallStun` (function) | core/wallStun.ts | Frame step 3: finds the first armed, non-spent wall touching a stunnable player, stuns the player, and marks that wall spent |
@@ -315,7 +333,7 @@ classDiagram
     class Entity { <<abstract>> +id: number +position: Vec2 }
     class Player { +radius +alive +setTarget(p) +stop() +blink(cursor) bool +blinkRemaining() +applyStun(wall) bool +update(dt) +getBounds() }
     class Hazard { <<abstract>> +getBounds() }
-    class ProjectileFactory { +pick(rng) ProjectileType +create(type, position, direction, speed) Projectile }
+    class ProjectileFactory { +pick(rng) ProjectileType +create(type, position, direction, speed, aimPoint?) Projectile }
     class Projectile { +velocity: Vec2 +radius +reach +update(dt) +isOutside(arena) }
     class StunWall { +radius +thickness +stunDuration +armTime +age +remaining +spent +isArmed() +update(dt) +isExpired() +markSpent() +getBounds() RingBounds }
 
@@ -386,7 +404,8 @@ flowchart LR
 4. `score.update(dt)`; `difficulty.spawnInterval(score.time)` and `difficulty.speedMultiplier(score.time)` → `spawner.update(dt, interval)` → spawn projectiles if due at `PROJECTILE.baseSpeed × multiplier` (dev builds: a pending P burst of 100 is spawned here too).
    `wallSpawner.update` → if due, `wallSpawner.spawn(player.position, walls)` (a ring centered on the player, or null while one is alive). `wall.update(dt)` for each
    wall; remove expired walls.
-5. `moveProjectiles(projectiles, dt)`: move each projectile (nothing is removed yet).
+5. `moveProjectiles(projectiles, dt)`: move each projectile (nothing is removed yet); each records its `lastMove`.
+   5b (v16). `retargetProjectiles(projectiles, player.position)`: the Seeker star's one turn decision, using the player's position after this frame's movement.
 6. `resolveProjectileHit(player, playerStart, projectiles, dt, collision)`: swept check of player vs projectiles (start and end of this frame for both) → on hit: the player
    dies: `score.commit()`, pause GameScene and launch GameOverScene (2.3 Screens); the frame is still drawn.
    After the check (hit or not): `removeOutsideProjectiles(projectiles, arena)` keeps only those inside the arena + margin (F5).

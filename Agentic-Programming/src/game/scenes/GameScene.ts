@@ -9,7 +9,7 @@ import { ProjectileFactory } from '../../core/ProjectileFactory';
 import { Spawner } from '../../core/Spawner';
 import { CollisionSystem } from '../../core/CollisionSystem';
 import { resolveWallStun } from '../../core/wallStun';
-import { moveProjectiles, removeOutsideProjectiles, resolveProjectileHit } from '../../core/projectileSteps';
+import { moveProjectiles, removeOutsideProjectiles, resolveProjectileHit, retargetProjectiles } from '../../core/projectileSteps';
 import { capFrameDt } from '../../core/frameTime';
 import { ScoreManager } from '../../core/ScoreManager';
 import { BrowserStorage } from '../BrowserStorage';
@@ -118,8 +118,10 @@ export class GameScene extends Phaser.Scene {
     for (const wall of this.walls) wall.update(dt);
     this.walls = this.walls.filter((w) => !w.isExpired());
 
-    // 5. Move projectiles (nothing is removed yet).
+    // 5. Move projectiles (nothing is removed yet). Turns happen at the end of the move: the Crescent
+    //    inside its update, the Seeker star here, with the player's position after this frame's movement.
     moveProjectiles(this.projectiles, dt);
+    retargetProjectiles(this.projectiles, this.player.position);
 
     // 6. Swept player vs projectiles (F3). Lethal even while stunned or immune.
     if (resolveProjectileHit(this.player, playerStart, this.projectiles, dt, this.collision)) {

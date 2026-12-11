@@ -1,8 +1,7 @@
 import type Phaser from 'phaser';
-import { LANCE, PROJECTILE, WAVE } from '../../core/config';
-import { Projectile } from '../../core/Projectile';
-import { Lance } from '../../core/projectiles/Lance';
-import { Wave } from '../../core/projectiles/Wave';
+import { CRESCENT, LANCE, PROJECTILE, SEEKER, WAVE } from '../../core/config';
+import type { Projectile, ProjectileKind } from '../../core/Projectile';
+import { SeekerStar } from '../../core/projectiles/SeekerStar';
 import { capsulePath, drawDigit, makeTexture, type Paint } from './binaryArt';
 import type { ImagePool } from './ImagePool';
 
@@ -17,6 +16,8 @@ interface ProjectileArt {
   /** Rotation of the picture when the projectile flies to the right. null = the picture never turns. */
   readonly turn: number | null;
   paint(ctx: Paint): void;
+  /** A second picture shown instead when `when` is true (the Seeker star after its decision). */
+  readonly variant?: { readonly key: string; paint(ctx: Paint): void; when(p: Projectile): boolean };
 }
 
 /** Free space around a picture, so its edge is smooth. */
@@ -26,34 +27,64 @@ const OUTLINE = 1.5;
 const BOLT_COLORS = { fill: '#9c1230', edge: '#ff5470', digit: '#ffffff' } as const;
 const LANCE_COLORS = { fill: '#5a2a00', edge: '#ff9a2e', tail: '#ffb45e', tip: '#ffffff' } as const;
 const WAVE_COLORS = { fill: '#4d1056', edge: '#ff5ce1', front: '#ffe0fa', digit: '#ffc9f5' } as const;
+const CRESCENT_COLORS = { fill: '#2a1263', edge: '#a77bff', hit: 'rgba(167, 123, 255, 0.4)', digit: '#e6dbff' } as const;
+const SEEKER_COLORS = { fill: '#4a3d00', edge: '#ffe14d', hit: 'rgba(255, 225, 77, 0.4)', digit: '#fffbe0' } as const;
+const SEEKER_DECIDED_COLORS = {
+  fill: '#251f00', edge: 'rgba(255, 225, 77, 0.45)', hit: 'rgba(255, 225, 77, 0.15)', digit: 'rgba(255, 251, 224, 0.55)',
+} as const;
 
 /** Number of digits in a Lance, and the digits of a Wave. */
 const LANCE_DIGITS = 11;
 const WAVE_PATTERN = '011010011010110';
 
-/** Adding a projectile type: add one entry here. */
-const ART = new Map<unknown, ProjectileArt>([
-  [Projectile, {
+/** Crescent: number of digits along its arc. Seeker star: inner corners, as a part of the tip radius. */
+const CRESCENT_DIGITS = 7;
+const STAR_WAIST = 0.38;
+
+/** One entry per kind: a type without a picture does not compile. */
+const ART: Readonly<Record<ProjectileKind, ProjectileArt>> = {
+  bolt: {
     key: 'binary:bolt',
     width: 2 * PROJECTILE.radius + PAD,
     height: 2 * PROJECTILE.radius + PAD,
     turn: null,
     paint: paintBolt,
-  }],
-  [Lance, { key: 'binary:lance', width: LANCE.length + PAD, height: LANCE.thickness + PAD, turn: 0, paint: paintLance }],
+  },
+  lance: { key: 'binary:lance', width: LANCE.length + PAD, height: LANCE.thickness + PAD, turn: 0, paint: paintLance },
   // Painted flying up, so the digits stand up along the path.
-  [Wave, { key: 'binary:wave', width: WAVE.length + PAD, height: WAVE.thickness + PAD, turn: Math.PI / 2, paint: paintWave }],
-]);
+  wave: { key: 'binary:wave', width: WAVE.length + PAD, height: WAVE.thickness + PAD, turn: Math.PI / 2, paint: paintWave },
+  // Painted flying right: the round side of the arc faces forward.
+  crescent: {
+    key: 'binary:crescent', width: 2 * CRESCENT.radius + PAD, height: 2 * CRESCENT.radius + PAD, turn: 0, paint: paintCrescent,
+  },
+  // Painted flying up (one point up), so the 1 stands upright when it flies up.
+  seeker: {
+    key: 'binary:seeker',
+    width: 2 * SEEKER.radius + PAD,
+    height: 2 * SEEKER.radius + PAD,
+    turn: Math.PI / 2,
+    paint: (ctx) => paintSeeker(ctx, SEEKER_COLORS),
+    variant: {
+      key: 'binary:seeker-decided',
+      paint: (ctx) => paintSeeker(ctx, SEEKER_DECIDED_COLORS),
+      when: (p) => p instanceof SeekerStar && p.decided,
+    },
+  },
+};
 
 export function makeProjectileTextures(scene: Phaser.Scene): void {
-  for (const art of ART.values()) makeTexture(scene, art.key, art.width, art.height, (ctx) => art.paint(ctx));
+  for (const art of Object.values(ART)) {
+    makeTexture(scene, art.key, art.width, art.height, (ctx) => art.paint(ctx));
+    const variant = art.variant;
+    if (variant) makeTexture(scene, variant.key, art.width, art.height, (ctx) => variant.paint(ctx));
+  }
 }
 
 export function showProjectile(pool: ImagePool, p: Projectile): void {
-  const art = ART.get(p.constructor);
-  if (!art) return;
+  const art = ART[p.kind];
+  const key = art.variant?.when(p) ? art.variant.key : art.key;
   const rotation = art.turn === null ? 0 : Math.atan2(p.velocity.y, p.velocity.x) + art.turn;
-  pool.show(art.key, p.position.x, p.position.y, rotation);
+  pool.show(key, p.position.x, p.position.y, rotation);
 }
 
 /** One 0 in a circle. */
@@ -91,6 +122,61 @@ function paintWave(ctx: Paint): void {
   for (let i = 0; i < WAVE_PATTERN.length; i++) {
     drawDigit(ctx, WAVE_PATTERN[i] === '1', (i - (WAVE_PATTERN.length - 1) / 2) * gap, 0.5, 10, WAVE_COLORS.digit, 1.7);
   }
+}
+
+/**
+ * An arc of alternating 0s and 1s inside a thick crescent outline (v16) (round side forward, to the right), plus a faint
+ * ring that shows the full hit circle. Everything stays inside the hit circle.
+ */
+function paintCrescent(ctx: Paint): void {
+  const r = CRESCENT.radius - OUTLINE / 2;
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.strokeStyle = CRESCENT_COLORS.hit;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  // v16: thick. The hit circle minus a circle of 0.6 x the radius, 0.6 x the radius behind the center.
+  const back = r * 0.6;
+  const bite = r * 0.6;
+  const meetX = (bite * bite - r * r - back * back) / (2 * back);
+  const meetY = Math.sqrt(Math.max(0, r * r - meetX * meetX));
+  const outer = Math.atan2(meetY, meetX);
+  const inner = Math.atan2(meetY, meetX + back);
+  ctx.beginPath();
+  ctx.arc(0, 0, r, -outer, outer, false);
+  ctx.arc(-back, 0, bite, inner, -inner, true);
+  ctx.closePath();
+  outline(ctx, CRESCENT_COLORS.fill, CRESCENT_COLORS.edge);
+  // Digits along an arc through the thick band (it runs from the center out to the edge in front), each standing across it.
+  const middle = r * 0.62;
+  for (let i = 0; i < CRESCENT_DIGITS; i++) {
+    const a = ((i - (CRESCENT_DIGITS - 1) / 2) / (CRESCENT_DIGITS - 1)) * 3.0;
+    ctx.save();
+    ctx.translate(Math.cos(a) * middle, Math.sin(a) * middle);
+    ctx.rotate(a + Math.PI / 2);
+    drawDigit(ctx, i % 2 === 1, 0, 0, 6.5, CRESCENT_COLORS.digit, 1.3);
+    ctx.restore();
+  }
+}
+
+/** A 1 inside a four-point star outline (one point up), plus a faint ring that shows the full hit circle. */
+function paintSeeker(ctx: Paint, colors: typeof SEEKER_COLORS | typeof SEEKER_DECIDED_COLORS): void {
+  const r = SEEKER.radius - OUTLINE / 2;
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.strokeStyle = colors.hit;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI) / 4;
+    const d = i % 2 === 0 ? r : SEEKER.radius * STAR_WAIST;
+    if (i === 0) ctx.moveTo(Math.cos(a) * d, Math.sin(a) * d);
+    else ctx.lineTo(Math.cos(a) * d, Math.sin(a) * d);
+  }
+  ctx.closePath();
+  outline(ctx, colors.fill, colors.edge);
+  drawDigit(ctx, true, 0, 0, 6, colors.digit, 1.4);
 }
 
 function outline(ctx: Paint, fill: string, edge: string): void {

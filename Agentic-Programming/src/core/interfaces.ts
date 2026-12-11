@@ -13,3 +13,4 @@ export interface IMovable { setTarget(p: Vec2): void; stop(): void; }
 export interface ILethal { readonly lethal: true; }                // touching it ends the game
 export interface IStunning { readonly stunDuration: number; }      // seconds
 export interface IStorage { getItem(key: string): string | null; setItem(key: string, value: string): void; } // v10
+export interface IRetargeting { retarget(playerPos: Vec2): void; } // v12: Seeker star only

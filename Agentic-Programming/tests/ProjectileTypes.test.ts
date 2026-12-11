@@ -8,7 +8,7 @@ import { Player } from '../src/core/Player';
 import { StunWall } from '../src/core/StunWall';
 import { CollisionSystem } from '../src/core/CollisionSystem';
 import { DifficultyManager } from '../src/core/DifficultyManager';
-import { moveProjectiles, removeOutsideProjectiles, resolveProjectileHit } from '../src/core/projectileSteps';
+import { moveProjectiles, removeOutsideProjectiles, resolveProjectileHit, retargetProjectiles } from '../src/core/projectileSteps';
 import { ARENA, PROJECTILE } from '../src/core/config';
 import type { Vec2 } from '../src/core/interfaces';
 import { arenaOverlap } from './arenaOverlap';
@@ -174,7 +174,8 @@ describe('hits (V17): touching any type ends the run', () => {
 });
 
 describe('paths (V16, F5, F8)', () => {
-  it.each(LAUNCHABLE_TYPES.map((t, i) => [['Bolt', 'Lance', 'Wave'][i], t] as const))(
+  // The straight types; the Crescent and the Seeker star turn (tests/TurningProjectiles.test.ts).
+  it.each(LAUNCHABLE_TYPES.slice(0, 3).map((t, i) => [['Bolt', 'Lance', 'Wave'][i], t] as const))(
     '%s: from every part of the border it enters, crosses and leaves; never removed early',
     (_name, type) => {
       const factory = new ProjectileFactory([type]);
@@ -231,6 +232,7 @@ describe('paths (V16, F5, F8)', () => {
       }
       const before = list.map((p) => p.position);
       moveProjectiles(list, dt);
+      retargetProjectiles(list, player.position);
       list.forEach((p, i) => { if (p.position.x === before[i].x && p.position.y === before[i].y) throw new Error('not moving'); });
       const kept = removeOutsideProjectiles(list, ARENA);
       for (const p of list) {
@@ -247,8 +249,8 @@ describe('paths (V16, F5, F8)', () => {
       step(dt, true, i);
     }
     expect(spawned).toBeGreaterThan(1500);
-    expect(perType.size).toBe(3);
-    for (const n of perType.values()) expect(Math.abs(n / spawned - 1 / 3)).toBeLessThan(0.05);
+    expect(perType.size).toBe(5);
+    for (const n of perType.values()) expect(Math.abs(n / spawned - 1 / 5)).toBeLessThan(0.05);
     expect(maxAlive).toBeLessThan(60);
     for (let i = 0; i < 400; i++) step(DT, false, i); // 20 s without spawns: everything is gone
     expect(list).toEqual([]);
@@ -280,7 +282,7 @@ describe('start position (doc 2.8 v13)', () => {
     ['bottom-left corner (left side)', (2 * W + H) / 4160, { x: 0, y: H }, { x: -1, y: 0 }],
     ['end of the border walk (left side)', 1, { x: 0, y: 0 }, { x: -1, y: 0 }],
   ];
-  const TYPES = LAUNCHABLE_TYPES.map((type, i) => ({ name: ['Bolt', 'Lance', 'Wave'][i], type }));
+  const TYPES = LAUNCHABLE_TYPES.map((type, i) => ({ name: ['Bolt', 'Lance', 'Wave', 'Crescent', 'Seeker star'][i], type }));
   const PLAYERS = [
     { x: 640, y: 400 }, { x: 37, y: 711 },
     { x: 640, y: 14 }, { x: 640, y: H - 14 }, { x: 14, y: 400 }, { x: W - 14, y: 400 },

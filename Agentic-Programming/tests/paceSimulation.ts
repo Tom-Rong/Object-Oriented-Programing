@@ -1,7 +1,7 @@
 import { Spawner } from '../src/core/Spawner';
 import { DifficultyManager } from '../src/core/DifficultyManager';
 import type { Projectile } from '../src/core/Projectile';
-import { moveProjectiles, removeOutsideProjectiles } from '../src/core/projectileSteps';
+import { moveProjectiles, removeOutsideProjectiles, retargetProjectiles } from '../src/core/projectileSteps';
 import { PROJECTILE } from '../src/core/config';
 import type { Vec2 } from '../src/core/interfaces';
 import { arenaOverlap } from './arenaOverlap';
@@ -20,6 +20,7 @@ export function simulatePace(seed: number, from: number, seconds: number, player
   const difficulty = new DifficultyManager();
   let list: Projectile[] = [];
   const bornAt = new Map<number, number>(); // not entered yet: id -> spawn time
+  let player: Vec2 | null = null; // where the (still) player stands since the last spawn
   let arrived = false;
   let empty = 0;
   const r = { maxEmpty: 0, maxEntry: 0, longGaps: 0, lateEntries: 0, spawned: 0, gone: 0 };
@@ -28,13 +29,15 @@ export function simulatePace(seed: number, from: number, seconds: number, player
     let due = spawner.update(DT, interval);
     while (due) {
       const speed = PROJECTILE.baseSpeed * difficulty.speedMultiplier(from + t);
-      const p = spawner.spawn(playerAt(t, rng), speed, rng);
+      player = playerAt(t, rng);
+      const p = spawner.spawn(player, speed, rng);
       bornAt.set(p.id, t);
       list.push(p);
       r.spawned++;
       due = spawner.update(0, interval);
     }
     moveProjectiles(list, DT);
+    if (player) retargetProjectiles(list, player); // the Seeker star turns toward it (doc 2.8)
     let overlapping = false;
     for (const p of list) {
       if (arenaOverlap(p) <= 1e-9) continue;

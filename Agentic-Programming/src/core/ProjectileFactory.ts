@@ -1,8 +1,10 @@
 import { Projectile } from './Projectile';
 import { Lance } from './projectiles/Lance';
 import { Wave } from './projectiles/Wave';
+import { Crescent } from './projectiles/Crescent';
+import { SeekerStar } from './projectiles/SeekerStar';
 import type { Vec2 } from './interfaces';
-import { BOLT, LANCE, PROJECTILE, WAVE } from './config';
+import { BOLT, CRESCENT, LANCE, PROJECTILE, SEEKER, WAVE } from './config';
 
 /** One launchable type: its speed factor, its size for the start position, and how to build it (doc 2.8). */
 export interface ProjectileType {
@@ -11,7 +13,8 @@ export interface ProjectileType {
   readonly reach: number;
   /** How far the shape, when flying along `direction`, reaches from its center along `normal` (unit vectors). */
   readonly extentAlong: (direction: Vec2, normal: Vec2) => number;
-  readonly build: (position: Vec2, velocity: Vec2) => Projectile;
+  /** `aimPoint` is the point it was aimed at (the Seeker star needs it to find its halfway point). */
+  readonly build: (position: Vec2, velocity: Vec2, aimPoint: Vec2) => Projectile;
 }
 
 /** The types built so far (doc section 5 items 8-10). */
@@ -19,6 +22,8 @@ export const LAUNCHABLE_TYPES: readonly ProjectileType[] = [
   { speed: BOLT.speed, reach: PROJECTILE.radius, extentAlong: () => PROJECTILE.radius, build: (p, v) => new Projectile(p, v) },
   { speed: LANCE.speed, reach: LANCE.length / 2, extentAlong: Lance.extentAlong, build: (p, v) => new Lance(p, v) },
   { speed: WAVE.speed, reach: WAVE.length / 2, extentAlong: Wave.extentAlong, build: (p, v) => new Wave(p, v) },
+  { speed: CRESCENT.speed, reach: CRESCENT.radius, extentAlong: () => CRESCENT.radius, build: (p, v) => new Crescent(p, v) },
+  { speed: SEEKER.speed, reach: SEEKER.radius, extentAlong: () => SEEKER.radius, build: (p, v, aim) => new SeekerStar(p, v, aim) },
 ];
 
 /** Doc 3.2 (v12): picks a projectile type at random (equal chances) and creates it. */
@@ -33,9 +38,13 @@ export class ProjectileFactory {
     return this.types[index > 0 ? Math.min(index, this.types.length - 1) : 0];
   }
 
-  /** `direction` is a unit vector; `speed` is the speed (px/s) of a 1.0x projectile. */
-  create(type: ProjectileType, position: Vec2, direction: Vec2, speed: number): Projectile {
+  /**
+   * `direction` is a unit vector; `speed` is the speed (px/s) of a 1.0x projectile. `aimPoint` is the point
+   * it is aimed at; without one, a point 1000 px ahead is used.
+   */
+  create(type: ProjectileType, position: Vec2, direction: Vec2, speed: number, aimPoint?: Vec2): Projectile {
     const v = speed * type.speed;
-    return type.build(position, { x: direction.x * v, y: direction.y * v });
+    const aim = aimPoint ?? { x: position.x + direction.x * 1000, y: position.y + direction.y * 1000 };
+    return type.build(position, { x: direction.x * v, y: direction.y * v }, aim);
   }
 }
