@@ -401,12 +401,12 @@ describe('pace (doc 2.8 v13, F9, V19): both limits hold at every kind of reachab
 
   it.each(PLACES)('still player at %s: 0-60 s and at the cap', (_n, playerAt) => {
     check(0, playerAt);
-    check(140, playerAt);
+    check(420, playerAt);
   }, 30000);
 
   it('player at a random place for every spawn: 0-60 s and at the cap', () => {
     const anywhere = (_t: number, rng: () => number) => ({ x: 14 + rng() * (W - 28), y: 14 + rng() * (H - 28) });
     check(0, anywhere);
-    check(140, anywhere);
+    check(420, anywhere);
   }, 30000);
 });

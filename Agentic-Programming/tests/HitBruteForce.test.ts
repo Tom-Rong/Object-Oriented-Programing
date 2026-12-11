@@ -167,7 +167,7 @@ describe('hit check vs brute force over turn and split frames (V17, F3, doc sect
     const stats = newStats();
     for (const seed of [1, 2]) {
       run(seed, 0, 60, stats);
-      run(seed + 10, 140, 30, stats);
+      run(seed + 10, 420, 30, stats); // at the cap and floor (v20: from 420 s)
     }
     expect(stats.checked).toBeGreaterThan(5000);
     for (const [name, s] of Object.entries(stats.special)) {

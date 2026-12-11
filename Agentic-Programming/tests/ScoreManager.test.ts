@@ -175,22 +175,22 @@ describe('ScoreManager when storage throws', () => {
 describe('difficulty driven by ScoreManager.time (doc 2.3 v8, v10)', () => {
   const dm = new DifficultyManager();
 
-  it.each([[0.05, 20], [1 / 60, 60]])('with frames of %s s each step comes every 10 s', (dt, perSecond) => {
+  it.each([[0.05, 20], [1 / 60, 60]])('with frames of %s s each step comes every 30 s (v20)', (dt, perSecond) => {
     const score = new ScoreManager(new MockStorage());
-    for (let frame = 1; frame <= 150 * perSecond; frame++) {
+    for (let frame = 1; frame <= 450 * perSecond; frame++) {
       score.update(dt);
       // Skip the frames around each boundary; the next test checks one exactly.
-      const nearBoundary = (frame + 1) % (10 * perSecond) <= 2;
+      const nearBoundary = (frame + 1) % (30 * perSecond) <= 2;
       if (nearBoundary) continue;
-      const level = Math.floor(frame / (10 * perSecond));
+      const level = Math.floor(frame / (30 * perSecond));
       expect(dm.spawnInterval(score.time)).toBeCloseTo(Math.max(250, 1000 * 0.9 ** level), 9);
       expect(dm.speedMultiplier(score.time)).toBeCloseTo(Math.min(2.5, 1.1 ** level), 12);
     }
   });
 
-  it('level 1 starts exactly at 10.0 s (frame 200 of 0.05 s)', () => {
+  it('level 1 starts exactly at 30.0 s (frame 600 of 0.05 s)', () => {
     const score = new ScoreManager(new MockStorage());
-    for (let i = 0; i < 199; i++) score.update(0.05);
+    for (let i = 0; i < 599; i++) score.update(0.05);
     expect(dm.spawnInterval(score.time)).toBe(1000);
     score.update(0.05);
     expect(dm.spawnInterval(score.time)).toBeCloseTo(900, 9);

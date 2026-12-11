@@ -4,7 +4,7 @@ import { DIFFICULTY, PROJECTILE } from './config';
  * Doc 3.2: turns elapsed run time into a spawn interval and a speed multiplier.
  * Pure and stateless (doc 2.3 "Difficulty details (v8)"): the caller passes `ScoreManager.time`.
  *
- * level = floor((elapsed + 1e-9) / 10); negative, NaN or missing elapsed counts as level 0.
+ * level = floor((elapsed + 1e-9) / 30) (v20, was / 10); negative, NaN or missing elapsed counts as level 0.
  * spawnInterval = max(250, 1000 * 0.9^level) ms; speedMultiplier = min(2.5, 1.1^level).
  */
 export class DifficultyManager {
@@ -20,7 +20,7 @@ export class DifficultyManager {
     return Math.min(DIFFICULTY.maxSpeedMultiplier, DIFFICULTY.speedFactor ** level);
   }
 
-  /** Difficulty level; 0 for elapsed < 10 s and for negative or NaN input. */
+  /** Difficulty level; 0 for elapsed < 30 s and for negative or NaN input. */
   private level(elapsed: number): number {
     if (!(elapsed > 0)) return 0;
     return Math.floor((elapsed + DIFFICULTY.tolerance) / DIFFICULTY.stepSeconds);

@@ -63,16 +63,16 @@ export const FRAME = {
 
 /**
  * Difficulty step (doc 2.3 "Difficulty step", "Difficulty details (v8)"):
- * level = floor(elapsed / 10) with a 1e-9 s tolerance; interval = max(250, 1000 * 0.9^level) ms;
+ * level = floor(elapsed / 30) (v20, was / 10) with a 1e-9 s tolerance; interval = max(250, 1000 * 0.9^level) ms;
  * speed multiplier = min(2.5, 1.1^level).
  */
 export const DIFFICULTY = {
-  stepSeconds: 10,         // s per level
-  tolerance: 1e-9,         // s, so 10.0 s (as a float sum) counts as level 1
+  stepSeconds: 30,         // s per level (v20, was 10)
+  tolerance: 1e-9,         // s, so 30.0 s (as a float sum) counts as level 1
   intervalFactor: 0.9,     // spawn interval x 0.9 per level
-  minInterval: 250,        // ms, interval floor (reached at level 14 / 140 s)
+  minInterval: 250,        // ms, interval floor (reached at level 14 / 420 s)
   speedFactor: 1.1,        // projectile speed x 1.1 per level
-  maxSpeedMultiplier: 2.5, // cap (reached at level 10 / 100 s, 450 px/s)
+  maxSpeedMultiplier: 2.5, // cap (reached at level 10 / 300 s, 450 px/s)
 } as const;
 
 /** High score storage key (doc 2.2) and display rounding tolerance (doc 3.2 `formatTime`). */

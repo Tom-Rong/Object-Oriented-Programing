@@ -58,9 +58,9 @@ describe('config (doc v13)', () => {
     expect(FRAME.maxDt).toBe(0.05);
   });
 
-  it('difficulty: 10 s step (1e-9 s tolerance), x0.9 interval floor 250 ms, x1.1 speed cap 2.5 (doc 2.3 v8)', () => {
+  it('difficulty: 30 s step (v20) (1e-9 s tolerance), x0.9 interval floor 250 ms, x1.1 speed cap 2.5 (doc 2.3 v8)', () => {
     expect(DIFFICULTY).toEqual({
-      stepSeconds: 10, tolerance: 1e-9, intervalFactor: 0.9, minInterval: 250, speedFactor: 1.1, maxSpeedMultiplier: 2.5,
+      stepSeconds: 30, tolerance: 1e-9, intervalFactor: 0.9, minInterval: 250, speedFactor: 1.1, maxSpeedMultiplier: 2.5,
     });
   });
 
