@@ -29,7 +29,15 @@ Each agent has one job (SRP) and only the tools that job needs (ISP). The Evalua
 cannot edit source code.
 
 ## Screenshots
-_Added in `images/` as the project progresses._
+Both skins during a stress test (dev-only P key: 100 projectiles of all six types), holding 61 fps.
+
+**Binary skin** (the player is the `1` inside the ring cage):
+
+![Binary skin](images/binary-skin.png)
+
+**Classic skin** (game over screen with the Restart button):
+
+![Classic skin](images/classic-skin.png)
 
 ## Questions
 
