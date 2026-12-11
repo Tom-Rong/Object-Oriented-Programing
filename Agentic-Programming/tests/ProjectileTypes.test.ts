@@ -8,7 +8,9 @@ import { Player } from '../src/core/Player';
 import { StunWall } from '../src/core/StunWall';
 import { CollisionSystem } from '../src/core/CollisionSystem';
 import { DifficultyManager } from '../src/core/DifficultyManager';
-import { moveProjectiles, removeOutsideProjectiles, resolveProjectileHit, retargetProjectiles } from '../src/core/projectileSteps';
+import {
+  moveProjectiles, removeOutsideProjectiles, resolveProjectileHit, retargetProjectiles, splitProjectiles,
+} from '../src/core/projectileSteps';
 import { ARENA, PROJECTILE } from '../src/core/config';
 import type { Vec2 } from '../src/core/interfaces';
 import { arenaOverlap } from './arenaOverlap';
@@ -174,7 +176,7 @@ describe('hits (V17): touching any type ends the run', () => {
 });
 
 describe('paths (V16, F5, F8)', () => {
-  // The straight types; the Crescent and the Seeker star turn (tests/TurningProjectiles.test.ts).
+  // The straight types; the Crescent and the Seeker star turn (tests/TurningProjectiles.test.ts), the Splitter splits (tests/Splitter.test.ts).
   it.each(LAUNCHABLE_TYPES.slice(0, 3).map((t, i) => [['Bolt', 'Lance', 'Wave'][i], t] as const))(
     '%s: from every part of the border it enters, crosses and leaves; never removed early',
     (_name, type) => {
@@ -217,6 +219,8 @@ describe('paths (V16, F5, F8)', () => {
     let spawned = 0;
     let removed = 0;
     let maxAlive = 0;
+    let splits = 0;
+    let shards = 0;
     let t = 0;
     const perType = new Map<unknown, number>();
     const step = (dt: number, launch: boolean, frameIndex: number) => {
@@ -234,6 +238,13 @@ describe('paths (V16, F5, F8)', () => {
       moveProjectiles(list, dt);
       retargetProjectiles(list, player.position);
       list.forEach((p, i) => { if (p.position.x === before[i].x && p.position.y === before[i].y) throw new Error('not moving'); });
+      // Step 6b: the only change inside the arena is a Splitter replaced by its two Shards (doc 2.8, F8).
+      const split = splitProjectiles(list, ARENA);
+      const was = new Set(list);
+      const now = new Set(split);
+      for (const p of list) if (!now.has(p)) { splits++; if (p.kind !== 'splitter') throw new Error('vanished'); }
+      for (const p of split) if (!was.has(p)) { shards++; if (p.kind !== 'shard') throw new Error('unexpected child'); }
+      list = split;
       const kept = removeOutsideProjectiles(list, ARENA);
       for (const p of list) {
         if (kept.includes(p)) continue;
@@ -249,12 +260,14 @@ describe('paths (V16, F5, F8)', () => {
       step(dt, true, i);
     }
     expect(spawned).toBeGreaterThan(1500);
-    expect(perType.size).toBe(5);
-    for (const n of perType.values()) expect(Math.abs(n / spawned - 1 / 5)).toBeLessThan(0.05);
-    expect(maxAlive).toBeLessThan(60);
+    expect(perType.size).toBe(6);
+    for (const n of perType.values()) expect(Math.abs(n / spawned - 1 / 6)).toBeLessThan(0.05);
+    expect(splits).toBeGreaterThan(100);
+    expect(maxAlive).toBeLessThan(70);
     for (let i = 0; i < 400; i++) step(DT, false, i); // 20 s without spawns: everything is gone
     expect(list).toEqual([]);
-    expect(removed).toBe(spawned);
+    expect(shards).toBe(2 * splits);
+    expect(removed).toBe(spawned - splits + shards);
   });
 
   it('a burst of 100 mixed projectiles all leave', () => {
@@ -263,7 +276,8 @@ describe('paths (V16, F5, F8)', () => {
     let list = Array.from({ length: 100 }, () => spawner.spawn({ x: 640, y: 400 }, 180, rng));
     for (let i = 0; i < 400; i++) {
       moveProjectiles(list, DT);
-      list = removeOutsideProjectiles(list, ARENA);
+      retargetProjectiles(list, { x: 640, y: 400 });
+      list = removeOutsideProjectiles(splitProjectiles(list, ARENA), ARENA);
     }
     expect(list).toEqual([]);
   });
@@ -282,7 +296,7 @@ describe('start position (doc 2.8 v13)', () => {
     ['bottom-left corner (left side)', (2 * W + H) / 4160, { x: 0, y: H }, { x: -1, y: 0 }],
     ['end of the border walk (left side)', 1, { x: 0, y: 0 }, { x: -1, y: 0 }],
   ];
-  const TYPES = LAUNCHABLE_TYPES.map((type, i) => ({ name: ['Bolt', 'Lance', 'Wave', 'Crescent', 'Seeker star'][i], type }));
+  const TYPES = LAUNCHABLE_TYPES.map((type, i) => ({ name: ['Bolt', 'Lance', 'Wave', 'Crescent', 'Seeker star', 'Splitter'][i], type }));
   const PLAYERS = [
     { x: 640, y: 400 }, { x: 37, y: 711 },
     { x: 640, y: 14 }, { x: 640, y: H - 14 }, { x: 14, y: 400 }, { x: W - 14, y: 400 },

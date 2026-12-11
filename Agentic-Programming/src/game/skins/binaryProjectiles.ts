@@ -1,5 +1,5 @@
 import type Phaser from 'phaser';
-import { CRESCENT, LANCE, PROJECTILE, SEEKER, WAVE } from '../../core/config';
+import { CRESCENT, LANCE, PROJECTILE, SEEKER, SHARD, SPLITTER, WAVE } from '../../core/config';
 import type { Projectile, ProjectileKind } from '../../core/Projectile';
 import { SeekerStar } from '../../core/projectiles/SeekerStar';
 import { capsulePath, drawDigit, makeTexture, type Paint } from './binaryArt';
@@ -29,6 +29,9 @@ const LANCE_COLORS = { fill: '#5a2a00', edge: '#ff9a2e', tail: '#ffb45e', tip: '
 const WAVE_COLORS = { fill: '#4d1056', edge: '#ff5ce1', front: '#ffe0fa', digit: '#ffc9f5' } as const;
 const CRESCENT_COLORS = { fill: '#2a1263', edge: '#a77bff', hit: 'rgba(167, 123, 255, 0.4)', digit: '#e6dbff' } as const;
 const SEEKER_COLORS = { fill: '#4a3d00', edge: '#ffe14d', hit: 'rgba(255, 225, 77, 0.4)', digit: '#fffbe0' } as const;
+/** v17: blues, which no other projectile, the player, the background or the ring uses (the armed ring is a lighter cyan). */
+const SPLITTER_COLORS = { fill: '#10205e', edge: '#5b7cff', hit: 'rgba(91, 124, 255, 0.4)', digit: '#dfe6ff' } as const;
+const SHARD_COLORS = { fill: '#1c2f8a', edge: '#a9bcff', hit: 'rgba(169, 188, 255, 0.4)', digit: '#ffffff' } as const;
 const SEEKER_DECIDED_COLORS = {
   fill: '#251f00', edge: 'rgba(255, 225, 77, 0.45)', hit: 'rgba(255, 225, 77, 0.15)', digit: 'rgba(255, 251, 224, 0.55)',
 } as const;
@@ -69,6 +72,14 @@ const ART: Readonly<Record<ProjectileKind, ProjectileArt>> = {
       paint: (ctx) => paintSeeker(ctx, SEEKER_DECIDED_COLORS),
       when: (p) => p instanceof SeekerStar && p.decided,
     },
+  },
+  // Painted flying right: one flat side forward, `10` inside.
+  splitter: {
+    key: 'binary:splitter', width: 2 * SPLITTER.radius + PAD, height: 2 * SPLITTER.radius + PAD, turn: 0, paint: paintSplitter,
+  },
+  // Painted flying up (one corner up), so the 1 stands upright when it flies up.
+  shard: {
+    key: 'binary:shard', width: 2 * SHARD.radius + PAD, height: 2 * SHARD.radius + PAD, turn: Math.PI / 2, paint: paintShard,
   },
 };
 
@@ -177,6 +188,44 @@ function paintSeeker(ctx: Paint, colors: typeof SEEKER_COLORS | typeof SEEKER_DE
   ctx.closePath();
   outline(ctx, colors.fill, colors.edge);
   drawDigit(ctx, true, 0, 0, 6, colors.digit, 1.4);
+}
+
+/** v17: `10` inside a hexagon outline with one flat side forward (to the right), plus a faint ring that shows the hit circle. */
+function paintSplitter(ctx: Paint): void {
+  const r = SPLITTER.radius - OUTLINE / 2;
+  hitRing(ctx, r, SPLITTER_COLORS.hit);
+  polygonPath(ctx, 6, Math.PI / 6, r);
+  outline(ctx, SPLITTER_COLORS.fill, SPLITTER_COLORS.edge);
+  drawDigit(ctx, true, -2.6, 0, 7, SPLITTER_COLORS.digit, 1.3);
+  drawDigit(ctx, false, 2.6, 0, 7, SPLITTER_COLORS.digit, 1.3);
+}
+
+/** v17: a tiny 1 inside a triangle outline with one corner forward (up), plus a faint ring that shows the hit circle. */
+function paintShard(ctx: Paint): void {
+  const r = SHARD.radius - OUTLINE / 2;
+  hitRing(ctx, r, SHARD_COLORS.hit);
+  polygonPath(ctx, 3, -Math.PI / 2, r);
+  outline(ctx, SHARD_COLORS.fill, SHARD_COLORS.edge);
+  drawDigit(ctx, true, 0, 0.2, 3.4, SHARD_COLORS.digit, 1);
+}
+
+function hitRing(ctx: Paint, r: number, color: string): void {
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+}
+
+/** A regular polygon with its corners on a circle of radius `r`, the first corner at angle `first`. */
+function polygonPath(ctx: Paint, corners: number, first: number, r: number): void {
+  ctx.beginPath();
+  for (let i = 0; i < corners; i++) {
+    const a = first + (i * 2 * Math.PI) / corners;
+    if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+    else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+  }
+  ctx.closePath();
 }
 
 function outline(ctx: Paint, fill: string, edge: string): void {

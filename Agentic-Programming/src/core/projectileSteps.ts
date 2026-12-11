@@ -1,7 +1,7 @@
 import type { Player } from './Player';
 import type { Projectile } from './Projectile';
 import type { CollisionSystem } from './CollisionSystem';
-import type { IRetargeting, Vec2 } from './interfaces';
+import type { IRetargeting, ISplitting, Vec2 } from './interfaces';
 import type { ArenaSize } from './config';
 
 /**
@@ -23,6 +23,35 @@ export function retargetProjectiles(projectiles: readonly Projectile[], playerPo
 
 function isRetargeting(p: Projectile): p is Projectile & IRetargeting {
   return typeof (p as Partial<IRetargeting>).retarget === 'function';
+}
+
+/**
+ * Doc 3.5 step 6b (v17), after the hit check: returns (as a new array, order kept) the projectiles with each
+ * Splitter that is due to split replaced by its two Shards (`ISplitting.takeChildren`). A due Splitter whose
+ * center is outside the arena (closed rectangle) is kept and never splits (doc 2.8 Split details); it is
+ * removed normally. The new Shards have no move yet (`lastMove` is zero) and are hit-checked from the next frame.
+ */
+export function splitProjectiles(projectiles: readonly Projectile[], arena: ArenaSize): Projectile[] {
+  const result: Projectile[] = [];
+  for (const p of projectiles) {
+    if (isSplitting(p) && centerInside(p.position, arena)) {
+      const children = p.takeChildren();
+      if (children.length > 0) {
+        result.push(...children);
+        continue;
+      }
+    }
+    result.push(p);
+  }
+  return result;
+}
+
+function isSplitting(p: Projectile): p is Projectile & ISplitting {
+  return typeof (p as Partial<ISplitting>).takeChildren === 'function';
+}
+
+function centerInside(p: Vec2, arena: ArenaSize): boolean {
+  return p.x >= 0 && p.x <= arena.width && p.y >= 0 && p.y <= arena.height;
 }
 
 /**

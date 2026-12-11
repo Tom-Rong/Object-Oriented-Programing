@@ -1,7 +1,7 @@
 import { Spawner } from '../src/core/Spawner';
 import { DifficultyManager } from '../src/core/DifficultyManager';
 import type { Projectile } from '../src/core/Projectile';
-import { moveProjectiles, removeOutsideProjectiles, retargetProjectiles } from '../src/core/projectileSteps';
+import { moveProjectiles, removeOutsideProjectiles, retargetProjectiles, splitProjectiles } from '../src/core/projectileSteps';
 import { PROJECTILE } from '../src/core/config';
 import type { Vec2 } from '../src/core/interfaces';
 import { arenaOverlap } from './arenaOverlap';
@@ -38,6 +38,7 @@ export function simulatePace(seed: number, from: number, seconds: number, player
     }
     moveProjectiles(list, DT);
     if (player) retargetProjectiles(list, player); // the Seeker star turns toward it (doc 2.8)
+    list = splitProjectiles(list, { width: 1280, height: 800 }); // step 6b: Shards are already inside the arena
     let overlapping = false;
     for (const p of list) {
       if (arenaOverlap(p) <= 1e-9) continue;

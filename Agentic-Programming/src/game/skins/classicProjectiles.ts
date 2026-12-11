@@ -10,6 +10,9 @@ const LANCE = { fill: 0xff9800, edge: 0xffe0b2, tip: 0xfff3e0 } as const;
 const WAVE = { fill: 0x00897b, edge: 0x64ffda, crest: 0xb2fff0 } as const;
 const CRESCENT = { fill: 0xd500f9, edge: 0xf3c4ff, hit: 0xd500f9 } as const;
 const SEEKER = { fill: 0xc6ff00, edge: 0xf4ffc0, hit: 0xc6ff00, faded: 0.45 } as const;
+/** v17: a deep orange (the Lance is a lighter orange) and an orange-yellow, away from the ring's purple and the stun yellow. */
+const SPLITTER = { fill: 0xff5a1f, edge: 0xffd2bd, hit: 0xff5a1f } as const;
+const SHARD = { fill: 0xffb020, edge: 0xfff1cc, hit: 0xffb020 } as const;
 
 /** Straight pieces per rounded Wave end: the outline stays within 0.3 px of the hit shape. */
 const END_PIECES = 6;
@@ -42,6 +45,8 @@ const DRAWINGS: Readonly<Record<ProjectileKind, (g: Graphics, p: Projectile) => 
     const s = p.getBounds();
     if (s.kind === 'circle') drawSeeker(g, s, heading(p), p instanceof SeekerStar && p.decided);
   },
+  splitter: (g, p) => { const s = p.getBounds(); if (s.kind === 'circle') drawPolygon(g, s, heading(p), 6, Math.PI / 6, SPLITTER); },
+  shard: (g, p) => { const s = p.getBounds(); if (s.kind === 'circle') drawPolygon(g, s, heading(p), 3, 0, SHARD); },
 };
 
 export function drawProjectile(g: Graphics, p: Projectile): void {
@@ -94,6 +99,30 @@ function drawSeeker(g: Graphics, c: CircleBounds, angle: number, decided: boolea
     // Tips are 1 px inside the hit circle so the 2 px edge line stays within it.
     const d = i % 2 === 0 ? c.r - 1 : c.r * STAR_WAIST;
     lineToOrMove(g, i === 0, c.x + Math.cos(a) * d, c.y + Math.sin(a) * d);
+  }
+  g.closePath();
+  g.fillPath();
+  g.strokePath();
+}
+
+/**
+ * v17: a regular polygon inside a faint ring that shows the full hit circle, turned with its direction.
+ * `offset` turns the first corner away from the flight direction: the hexagon (offset 30 degrees) has a flat side
+ * forward, the triangle (offset 0) a corner forward. Corners are 0.5 px inside the hit circle, so the 1 px
+ * edge line stays within it.
+ */
+function drawPolygon(
+  g: Graphics, c: CircleBounds, angle: number, corners: number, offset: number,
+  colors: { readonly fill: number; readonly edge: number; readonly hit: number },
+): void {
+  g.lineStyle(1, colors.hit, 0.35);
+  g.strokeCircle(c.x, c.y, c.r);
+  g.fillStyle(colors.fill, 1);
+  g.lineStyle(1, colors.edge, 0.9);
+  g.beginPath();
+  for (let i = 0; i < corners; i++) {
+    const a = angle + offset + (i * 2 * Math.PI) / corners;
+    lineToOrMove(g, i === 0, c.x + Math.cos(a) * (c.r - 0.5), c.y + Math.sin(a) * (c.r - 0.5));
   }
   g.closePath();
   g.fillPath();

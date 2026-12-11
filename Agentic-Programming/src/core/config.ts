@@ -51,6 +51,10 @@ export const WAVE = { length: 160, thickness: 16, speed: 1.2 } as const;
 export const CRESCENT = { radius: 18, speed: 1.1, returnShift: 200 } as const;
 /** Seeker star: turns once, halfway to its aim point, toward the player, unless the player is closer than 120 px. */
 export const SEEKER = { radius: 9, speed: 1.0, noTurnDistance: 120 } as const;
+/** Splitter (v18): splits once, after flying 400 px from its start, into two Shards (only if its center is inside the arena then). */
+export const SPLITTER = { radius: 12, speed: 1.0, splitDistance: 400 } as const;
+/** Shard: comes only from a Splitter; flies 90 degrees left or right of it at 1.2 x base speed x its multiplier. */
+export const SHARD = { radius: 6, speed: 1.2 } as const;
 
 /** Frame time cap (doc 2.3 v6, 3.5 step 0): dt passed to core is at most 0.05 s. */
 export const FRAME = {

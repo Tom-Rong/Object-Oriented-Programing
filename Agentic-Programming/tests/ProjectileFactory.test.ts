@@ -4,23 +4,28 @@ import { Lance } from '../src/core/projectiles/Lance';
 import { Wave } from '../src/core/projectiles/Wave';
 import { Crescent } from '../src/core/projectiles/Crescent';
 import { SeekerStar } from '../src/core/projectiles/SeekerStar';
+import { Splitter } from '../src/core/projectiles/Splitter';
+import { Shard } from '../src/core/projectiles/Shard';
 import { scriptedRng, seededRng } from './helpers';
 
 const factory = new ProjectileFactory();
 const make = (roll: number) => factory.create(factory.pick(() => roll), { x: 0, y: 400 }, { x: 1, y: 0 }, 180);
 
 describe('ProjectileFactory (doc 2.8 "Picking a type", V15)', () => {
-  it('fixed rng: each fifth picks one type, from the first projectile on', () => {
-    for (const roll of [0, 0.1, 0.1999]) expect(make(roll).constructor).toBe(Projectile);
-    for (const roll of [0.2, 0.3, 0.3999]) expect(make(roll).constructor).toBe(Lance);
-    for (const roll of [0.4, 0.5, 0.5999]) expect(make(roll).constructor).toBe(Wave);
-    for (const roll of [0.6, 0.7, 0.7999]) expect(make(roll).constructor).toBe(Crescent);
-    for (const roll of [0.8, 0.9, 0.999999]) expect(make(roll).constructor).toBe(SeekerStar);
+  it('fixed rng: each sixth picks one type, from the first projectile on', () => {
+    const sixth = (i: number) => [i / 6, (i + 0.5) / 6, (i + 1) / 6 - 1e-6];
+    const order = [Projectile, Lance, Wave, Crescent, SeekerStar, Splitter];
+    order.forEach((type, i) => { for (const roll of sixth(i)) expect(make(roll).constructor).toBe(type); });
   });
 
-  it('the five launchable types have five different kinds', () => {
-    const kinds = LAUNCHABLE_TYPES.map((t) => t.build({ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 100, y: 0 }).kind);
-    expect(kinds).toEqual(['bolt', 'lance', 'wave', 'crescent', 'seeker']);
+  it('every launchable type and the Shard have their own kind (none falls back to the Bolt default)', () => {
+    const built = LAUNCHABLE_TYPES.map((t) => t.build({ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 100, y: 0 }));
+    const shard = new Shard({ x: 0, y: 0 }, { x: 1, y: 0 });
+    const kinds = [...built, shard].map((p) => p.kind);
+    expect(kinds).toEqual(['bolt', 'lance', 'wave', 'crescent', 'seeker', 'splitter', 'shard']);
+    expect(new Set(kinds).size).toBe(7);
+    // Each class sets its own kind: only the plain Projectile (the Bolt) uses the default.
+    for (const p of [...built.slice(1), shard]) expect(p.kind).not.toBe(new Projectile({ x: 0, y: 0 }, { x: 1, y: 0 }).kind);
   });
 
   it('all types are equally likely (seeded)', () => {
@@ -30,8 +35,8 @@ describe('ProjectileFactory (doc 2.8 "Picking a type", V15)', () => {
       const t = factory.pick(rng);
       counts.set(t, (counts.get(t) ?? 0) + 1);
     }
-    expect(counts.size).toBe(5);
-    for (const n of counts.values()) expect(Math.abs(n / 30000 - 1 / 5)).toBeLessThan(0.01);
+    expect(counts.size).toBe(6);
+    for (const n of counts.values()) expect(Math.abs(n / 30000 - 1 / 6)).toBeLessThan(0.01);
   });
 
   it('pick uses exactly one rng value', () => {
@@ -40,16 +45,13 @@ describe('ProjectileFactory (doc 2.8 "Picking a type", V15)', () => {
     expect(rng.calls).toBe(1);
   });
 
-  it.each([[1, 4], [5, 4], [Infinity, 4], [-1, 0], [-Infinity, 0], [Number.NaN, 0]])('rng() === %s picks type %d', (roll, index) => {
+  it.each([[1, 5], [5, 5], [Infinity, 5], [-1, 0], [-Infinity, 0], [Number.NaN, 0]])('rng() === %s picks type %d', (roll, index) => {
     expect(factory.pick(() => roll)).toBe(LAUNCHABLE_TYPES[index]);
   });
 
-  it('speeds: Bolt 1.0x, Lance 1.5x, Wave 1.2x, Crescent 1.1x, Seeker star 1.0x of the given speed', () => {
-    expect(make(0).velocity.x).toBeCloseTo(180, 9);
-    expect(make(0.3).velocity.x).toBeCloseTo(270, 9);
-    expect(make(0.5).velocity.x).toBeCloseTo(216, 9);
-    expect(make(0.7).velocity.x).toBeCloseTo(198, 9);
-    expect(make(0.9).velocity.x).toBeCloseTo(180, 9);
+  it('speeds: Bolt 1.0x, Lance 1.5x, Wave 1.2x, Crescent 1.1x, Seeker star 1.0x, Splitter 1.0x of the given speed', () => {
+    const at = (i: number) => (i + 0.5) / 6;
+    [180, 270, 216, 198, 180, 180].forEach((v, i) => expect(make(at(i)).velocity.x).toBeCloseTo(v, 9));
   });
 
   it('create passes the aim point on (the Seeker star decides halfway to it)', () => {

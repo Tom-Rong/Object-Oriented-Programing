@@ -1,4 +1,6 @@
 /** Capability interfaces from DEVELOPMENT_DOC.md section 3.1 (Interface Segregation). */
+import type { Projectile } from './Projectile';
+
 export interface Vec2 { x: number; y: number; }
 
 export type Bounds =
@@ -14,3 +16,4 @@ export interface ILethal { readonly lethal: true; }                // touching i
 export interface IStunning { readonly stunDuration: number; }      // seconds
 export interface IStorage { getItem(key: string): string | null; setItem(key: string, value: string): void; } // v10
 export interface IRetargeting { retarget(playerPos: Vec2): void; } // v12: Seeker star only
+export interface ISplitting { takeChildren(): Projectile[]; }      // v12: Splitter only

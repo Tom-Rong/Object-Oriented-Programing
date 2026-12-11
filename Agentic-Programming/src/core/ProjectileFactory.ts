@@ -3,8 +3,9 @@ import { Lance } from './projectiles/Lance';
 import { Wave } from './projectiles/Wave';
 import { Crescent } from './projectiles/Crescent';
 import { SeekerStar } from './projectiles/SeekerStar';
+import { Splitter } from './projectiles/Splitter';
 import type { Vec2 } from './interfaces';
-import { BOLT, CRESCENT, LANCE, PROJECTILE, SEEKER, WAVE } from './config';
+import { BOLT, CRESCENT, LANCE, PROJECTILE, SEEKER, SPLITTER, WAVE } from './config';
 
 /** One launchable type: its speed factor, its size for the start position, and how to build it (doc 2.8). */
 export interface ProjectileType {
@@ -17,13 +18,14 @@ export interface ProjectileType {
   readonly build: (position: Vec2, velocity: Vec2, aimPoint: Vec2) => Projectile;
 }
 
-/** The types built so far (doc section 5 items 8-10). */
+/** The six launchable types (doc 2.8 Picking a type); Shards only come from a Splitter. */
 export const LAUNCHABLE_TYPES: readonly ProjectileType[] = [
   { speed: BOLT.speed, reach: PROJECTILE.radius, extentAlong: () => PROJECTILE.radius, build: (p, v) => new Projectile(p, v) },
   { speed: LANCE.speed, reach: LANCE.length / 2, extentAlong: Lance.extentAlong, build: (p, v) => new Lance(p, v) },
   { speed: WAVE.speed, reach: WAVE.length / 2, extentAlong: Wave.extentAlong, build: (p, v) => new Wave(p, v) },
   { speed: CRESCENT.speed, reach: CRESCENT.radius, extentAlong: () => CRESCENT.radius, build: (p, v) => new Crescent(p, v) },
   { speed: SEEKER.speed, reach: SEEKER.radius, extentAlong: () => SEEKER.radius, build: (p, v, aim) => new SeekerStar(p, v, aim) },
+  { speed: SPLITTER.speed, reach: SPLITTER.radius, extentAlong: () => SPLITTER.radius, build: (p, v) => new Splitter(p, v) },
 ];
 
 /** Doc 3.2 (v12): picks a projectile type at random (equal chances) and creates it. */

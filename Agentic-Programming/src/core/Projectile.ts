@@ -7,7 +7,7 @@ import { PROJECTILE, type ArenaSize } from './config';
  * Which type a projectile is (doc 2.8). The skins map every kind to a drawing with a `Record`, so a new
  * kind without a drawing is a compile error instead of an invisible projectile.
  */
-export type ProjectileKind = 'bolt' | 'lance' | 'wave' | 'crescent' | 'seeker';
+export type ProjectileKind = 'bolt' | 'lance' | 'wave' | 'crescent' | 'seeker' | 'splitter' | 'shard';
 
 /**
  * Doc 3.2: moves in a straight line with a fixed velocity (doc 2.3). On its own it is the Bolt, a small

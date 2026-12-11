@@ -18,6 +18,8 @@
 | v14 | 2026-12-03 | Architect: a different skin for the game with a 1 and 0 (binary) design. New 2.9, V20, backlog item 11 (built before items 9-10). Details (K key, both skins kept, Binary first, colors) are defaults chosen by Claude, pending architect confirmation |
 | v15 | 2026-12-03 | Architect: start item 9 (Crescent and Seeker star). Added how both look in each skin and the exact turn rules (2.8 Turn details, 2.9); these are defaults chosen by Claude, pending architect confirmation |
 | v16 | 2026-12-10 | Architect, after playing item 9: "the crescent needs to be a bit larger than the normal circle"; the Binary skin is liked. Crescent hit circle radius 14 → 18 (larger than the player's 14) and a thicker crescent shape (the numbers are defaults chosen by Claude). Recorded the developer's choices from item 9 (architect: yes): `aimPoint` for `create`, frame step 5b `retargetProjectiles`, `lastMove` for hits, `kind` for drawings, and Crescent edge cases |
+| v17 | 2026-12-10 | Architect: start item 10 (Splitter and Shard); equal chances for all types from the start are "ok for now" (section 6). Added Split details (2.8), Splitter and Shard looks (2.9), frame step 6b `splitProjectiles`, and item 10 extra tests from the item 9 reviews. The details are defaults chosen by Claude, confirmed by the architect ("the choices are fine") |
+| v18 | 2026-12-10 | Architect, after the item 10 review: "instead of a distance away from you make it so that it has a set distance before it splits". The Splitter now splits after flying a fixed 400 px from its start, no matter where the player is (was: distance to its aim point + 250 px, which rarely split for players near the walls). 400 px is a default chosen by Claude, pending architect confirmation |
 
 > This document is the **single source of truth** for every agent (Developer, Evaluator, Tester).
 > Agents must read it before each task. If the code and this document disagree, the document wins
@@ -180,7 +182,7 @@ else works as before: controls, stun ring, blink, score, spawn timing and the di
 | **Lance** | Long and thin: 100 long, 10 thick, points along its path | Fast; sidestep it | 1.5x | Nidalee's spear |
 | **Wave** | Wide bar across its path: 160 wide, 16 thick | Very wide; go around it or blink through it | 1.2x | Nami's tidal wave |
 | **Crescent** | Crescent, hit circle radius 18 (v16, was 14) | Comes back: crosses the map, turns around at the far edge and crosses back | 1.1x | Ahri's orb |
-| **Splitter** | Hexagon, hit circle radius 12 | After passing its aim point it splits into two Shards (triangles, hit circle radius 6) flying 90 degrees left and right | 1.0x (Shards 1.2x) | Vel'Koz's splitting shot |
+| **Splitter** | Hexagon, hit circle radius 12 | After flying a set distance (400 px, v18) it splits into two Shards (triangles, hit circle radius 6) flying 90 degrees left and right | 1.0x (Shards 1.2x) | Vel'Koz's splitting shot |
 | **Seeker star** | Four-point star, hit circle radius 9 | Changes direction once, halfway, toward where the player is then | 1.0x | Zoe's star |
 
 **Picking a type.** Every spawn picks one of the six launchable types (Shards only come from a Splitter) at random,
@@ -205,7 +207,7 @@ every type, replaces "starts exactly on the edge" in 2.3, and Shards are not aff
 |---|---|
 | Bolt, Lance, Wave | Straight across the map and out the other side |
 | Crescent | Straight across until its center passes the far arena edge, then turns around once and flies toward a point on its starting side, 200 px along from where it started (the direction with more room; clamped to that side), and leaves there |
-| Splitter | Splits once, 250 px after passing the aim point, and is replaced by its two Shards, which fly straight until they leave the arena. If it leaves the arena first, it does not split |
+| Splitter | Splits once, after flying 400 px from its start (v18; was 250 px after passing the aim point), and is replaced by its two Shards, which fly straight until they leave the arena. If it leaves the arena first, it does not split |
 | Seeker star | Halfway to the aim point it turns once toward the player's current position, then flies straight across and out. If the player is closer than 120 px at that moment it does not turn |
 
 **Turn details (v15).**
@@ -229,6 +231,15 @@ every type, replaces "starts exactly on the edge" in 2.3, and Shards are not aff
 - Speed is fixed at spawn (Shards use their Splitter's multiplier). Turns and splits happen at the end of the
   frame that reaches the limit, so every frame's movement stays a straight line.
 
+**Split details (v17, distance v18).**
+- The Splitter adds up how far it has flown. Once that reaches 400 px (v18; it no longer depends on the aim point or the player),
+  it splits at the end of that frame, but only if its center is inside the arena then (otherwise it never splits and is removed normally).
+- It is replaced by two Shards placed at its center, one flying 90 degrees left and one 90 degrees right of its direction,
+  at 1.2 × base speed × the Splitter's difficulty multiplier (fixed at its spawn). Shards never split or turn, and fly straight until removed.
+- The split happens after the hit check of that frame (3.5 step 6b), so the Splitter's own move is checked first.
+  New Shards have no `lastMove` yet; they are hit-checked from the next frame on.
+- Every projectile class sets its own `kind`; a test checks that every launchable type and the Shard have a different `kind`.
+
 **Hit shapes.** Bolt, Crescent, Splitter, Shard and Seeker star are circles. Lance and Wave are *capsules* (a line
 with rounded ends; the sizes above are the full size including the ends). Hits use the swept check of F3,
 extended to capsules: the player's movement relative to the projectile is a line, and it is a hit if that line comes
@@ -249,6 +260,7 @@ A skin changes **only how the game looks**. Rules, sizes, hits, timing and input
 | Binary player | A bright white-green `1` inside a circle outline that matches the hit circle; while stunned it shows `0` and changes color; immunity has its own look |
 | Binary projectiles | Made of 0s and 1s inside an outline that matches the hit shape (at most 2 px past it, 2.8). Each type keeps its own shape, color and digit pattern: Bolt is one `0`, Lance is a row of `1`s along its path, Wave is a bar of mixed `0`/`1` across it |
 | Crescent and Seeker star (v15) | Classic: a crescent with its own color, and a four-point star with its own color. Binary: the Crescent is an arc of alternating `0`/`1`, the Seeker star is a `1` inside a four-point star outline. Both have colors no other type uses, rotate to show their direction, and the Seeker star looks different (dimmer trail or outline) after its turn decision. Shapes match the hit circle as 2.8 requires. A faint ring shows each full hit circle. **v16 (architect):** the Crescent is drawn clearly larger than the player circle and its crescent shape is thick (filling most of its hit circle), not a thin sliver; the Binary skin is liked |
+| Splitter and Shard (v17) | Classic: an orange hexagon (one flat side forward) and small orange-yellow triangles pointing the way they fly. Binary: the Splitter is a hexagon outline with `10` inside, each Shard a small triangle outline with a tiny `1`. Colors no other type uses (and not close to the ring's yellows), rotate to show direction, at most 2 px past the hit circle, with the faint hit-circle ring like the other circle types |
 | Binary ring | The band made of alternating 1s and 0s on a thin outline; arming, armed and spent look clearly different and the warning blink (2.4) is kept |
 | Binary HUD / Game over | Monospace, green; blink bar made of 0s that become 1s as it fills; same texts, positions and 50% HUD opacity; Restart button styled to match |
 | Readability | Danger must stand out: projectiles are brighter than the background and colored differently from the player. Drifting background digits never share projectile colors |
@@ -302,6 +314,7 @@ export interface IRetargeting { retarget(playerPos: Vec2): void; } // Seeker sta
 | `capFrameDt` (function) | core/frameTime.ts | Frame step 0: `min(deltaMs / 1000, 0.05)`, 0 for NaN or negative |
 | `moveProjectiles` (function) | core/projectileSteps.ts | Frame step 5: moves projectiles |
 | `retargetProjectiles` (function, v16) | core/projectileSteps.ts | Frame step 5b: calls `retarget(playerPos)` on every projectile that implements `IRetargeting` |
+| `splitProjectiles` (function, v17) | core/projectileSteps.ts | Frame step 6b: replaces each Splitter that is due with its Shards |
 | `removeOutsideProjectiles` (function) | core/projectileSteps.ts | End of frame step 6: returns the projectiles still inside the arena + margin |
 | `resolveProjectileHit` (function) | core/projectileSteps.ts | Frame step 6: swept player-vs-projectile check; on a hit sets `player.alive = false` and returns the projectile |
 | `resolveWallStun` (function) | core/wallStun.ts | Frame step 3: finds the first armed, non-spent wall touching a stunnable player, stuns the player, and marks that wall spent |
@@ -408,7 +421,8 @@ flowchart LR
    5b (v16). `retargetProjectiles(projectiles, player.position)`: the Seeker star's one turn decision, using the player's position after this frame's movement.
 6. `resolveProjectileHit(player, playerStart, projectiles, dt, collision)`: swept check of player vs projectiles (start and end of this frame for both) → on hit: the player
    dies: `score.commit()`, pause GameScene and launch GameOverScene (2.3 Screens); the frame is still drawn.
-   After the check (hit or not): `removeOutsideProjectiles(projectiles, arena)` keeps only those inside the arena + margin (F5).
+   6b (v17). `splitProjectiles(projectiles, arena)`: each Splitter due to split (Split details, 2.8) is replaced by its two Shards (`ISplitting.takeChildren()`).
+   After the check (hit or not) and the split: `removeOutsideProjectiles(projectiles, arena)` keeps only those inside the arena + margin (F5).
 7. `renderer.draw()`, `hud.draw()`.
 
 ---
@@ -486,12 +500,12 @@ that responsibility needs**. This is SRP and ISP applied to the agents themselve
 7. `ScoreManager`, `HUD`, Menu and Game Over scenes.
 8. (v12) Base for projectile types: capsule hits, `ProjectileFactory`; Bolt, Lance and Wave (until items 9-10 the factory picks only among the types built so far).
 9. (v12) Crescent and Seeker star.
-10. (v12) Splitter and Shard.
+10. (v12) Splitter and Shard. Also (v17, from the item 9 reviews): a test that every type has its own `kind`, and a brute-force hit test that covers turn and split frames.
 11. (v14) Skins: Classic and Binary (built before 9-10; those items then add their drawings to both skins).
 
 ## 6. Open questions (to be resolved in later revisions)
 - Should a held right button keep updating the target? (v1: **yes**.)
 - After items 8-10: revisit the 10 s wall spawn check from v4 and the spawn interval (more types may make the late game too hard).
-- v12: are equal chances for all types from the start fair, or too hard early on? Decide at the first V18 play check.
+- v12: are equal chances for all types from the start fair, or too hard early on? (v17, architect: equal chances are ok for now.)
 - `CollisionSystem.circleRect` is unused since v7 (no rect hazards). Keep it for future hazard types or drop it.
 - Not built, by decision of the architect: MenuScene. UC1 (start from menu) in 3.4, `MenuScene` in 3.2 and "Menu" in section 5 item 7 do not apply; the page opens straight into a run.

@@ -9,7 +9,9 @@ import { ProjectileFactory } from '../../core/ProjectileFactory';
 import { Spawner } from '../../core/Spawner';
 import { CollisionSystem } from '../../core/CollisionSystem';
 import { resolveWallStun } from '../../core/wallStun';
-import { moveProjectiles, removeOutsideProjectiles, resolveProjectileHit, retargetProjectiles } from '../../core/projectileSteps';
+import {
+  moveProjectiles, removeOutsideProjectiles, resolveProjectileHit, retargetProjectiles, splitProjectiles,
+} from '../../core/projectileSteps';
 import { capFrameDt } from '../../core/frameTime';
 import { ScoreManager } from '../../core/ScoreManager';
 import { BrowserStorage } from '../BrowserStorage';
@@ -127,7 +129,9 @@ export class GameScene extends Phaser.Scene {
     if (resolveProjectileHit(this.player, playerStart, this.projectiles, dt, this.collision)) {
       this.endRun();
     }
-    //    Then (hit or not) remove projectiles outside the arena + 20 px (F5).
+    // 6b. (v17) Then (hit or not) each Splitter that is due is replaced by its two Shards.
+    this.projectiles = splitProjectiles(this.projectiles, ARENA);
+    //    Then remove projectiles outside the arena + 20 px (F5).
     this.projectiles = removeOutsideProjectiles(this.projectiles, ARENA);
 
     // 7. Draw.
