@@ -9,6 +9,7 @@ coding agents (Developer, Evaluator and Tester) working from one development doc
 - Design and agent specifications: [DEVELOPMENT_DOC.md](DEVELOPMENT_DOC.md)
 - Agent definitions: [.claude/agents/](.claude/agents/)
 - Agent reports for each feature: [logs/](logs/)
+- Human in the loop (every architect request and decision): [HUMAN_IN_THE_LOOP.md](HUMAN_IN_THE_LOOP.md)
 
 ## How to run
 ```bash
