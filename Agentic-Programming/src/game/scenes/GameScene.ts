@@ -129,8 +129,8 @@ export class GameScene extends Phaser.Scene {
     if (resolveProjectileHit(this.player, playerStart, this.projectiles, dt, this.collision)) {
       this.endRun();
     }
-    // 6b. (v17) Then (hit or not) each Splitter that is due is replaced by its two Shards.
-    this.projectiles = splitProjectiles(this.projectiles, ARENA);
+    // 6b. (v17, v19) Then (hit or not) each Splitter that is due is replaced by its two Shards, aimed at the player.
+    this.projectiles = splitProjectiles(this.projectiles, ARENA, this.player.position);
     //    Then remove projectiles outside the arena + 20 px (F5).
     this.projectiles = removeOutsideProjectiles(this.projectiles, ARENA);
 

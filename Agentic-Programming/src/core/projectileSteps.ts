@@ -26,16 +26,16 @@ function isRetargeting(p: Projectile): p is Projectile & IRetargeting {
 }
 
 /**
- * Doc 3.5 step 6b (v17), after the hit check: returns (as a new array, order kept) the projectiles with each
- * Splitter that is due to split replaced by its two Shards (`ISplitting.takeChildren`). A due Splitter whose
+ * Doc 3.5 step 6b (v17, v19), after the hit check: returns (as a new array, order kept) the projectiles with each
+ * Splitter that is due to split replaced by its two Shards (`ISplitting.takeChildren(playerPos)`), which aim at the player. A due Splitter whose
  * center is outside the arena (closed rectangle) is kept and never splits (doc 2.8 Split details); it is
  * removed normally. The new Shards have no move yet (`lastMove` is zero) and are hit-checked from the next frame.
  */
-export function splitProjectiles(projectiles: readonly Projectile[], arena: ArenaSize): Projectile[] {
+export function splitProjectiles(projectiles: readonly Projectile[], arena: ArenaSize, playerPos: Vec2): Projectile[] {
   const result: Projectile[] = [];
   for (const p of projectiles) {
     if (isSplitting(p) && centerInside(p.position, arena)) {
-      const children = p.takeChildren();
+      const children = p.takeChildren(playerPos);
       if (children.length > 0) {
         result.push(...children);
         continue;

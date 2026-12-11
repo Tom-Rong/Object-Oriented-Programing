@@ -464,7 +464,7 @@ describe('Player stun (doc 2.3, 2.4 v7 ring, V6: frozen in place, once per wall)
   });
 
   describe('V7: walls are removed 4 s after spawning (doc 3.5 step 4)', () => {
-    it('a spawned ring is gone from the list after 4 s; none until the next 10 s check', () => {
+    it('a spawned ring is gone from the list after 4 s; none until the next 15 s check (v19)', () => {
       const spawner = new WallSpawner();
       let walls: StunWall[] = [];
       const p = new Player();
@@ -479,10 +479,10 @@ describe('Player stun (doc 2.3, 2.4 v7 ring, V6: frozen in place, once per wall)
         for (const w of walls) w.update(DT);
         walls = walls.filter((w) => !w.isExpired());
         for (const w of walls) expect(t - spawnTimes.get(w.id)!).toBeLessThan(WALL.lifetime + 1e-6);
-        const sinceCheck = t % 10;
-        if (t > 10 && sinceCheck > 4.05 && sinceCheck < 9.95) expect(walls).toHaveLength(0);
+        const sinceCheck = t % 15;
+        if (t > 15 && sinceCheck > 4.05 && sinceCheck < 14.95) expect(walls).toHaveLength(0);
       }
-      expect(spawnTimes.size).toBe(6); // checks at 10, 20, ..., 60 s, player at the center
+      expect(spawnTimes.size).toBe(4); // checks at 15, 30, 45, 60 s, player at the center
       for (const w of walls) expect(spawnTimes.get(w.id)!).toBeGreaterThan(56 - 1e-6);
     });
   });

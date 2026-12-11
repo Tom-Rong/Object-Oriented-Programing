@@ -20,6 +20,7 @@
 | v16 | 2026-12-10 | Architect, after playing item 9: "the crescent needs to be a bit larger than the normal circle"; the Binary skin is liked. Crescent hit circle radius 14 → 18 (larger than the player's 14) and a thicker crescent shape (the numbers are defaults chosen by Claude). Recorded the developer's choices from item 9 (architect: yes): `aimPoint` for `create`, frame step 5b `retargetProjectiles`, `lastMove` for hits, `kind` for drawings, and Crescent edge cases |
 | v17 | 2026-12-10 | Architect: start item 10 (Splitter and Shard); equal chances for all types from the start are "ok for now" (section 6). Added Split details (2.8), Splitter and Shard looks (2.9), frame step 6b `splitProjectiles`, and item 10 extra tests from the item 9 reviews. The details are defaults chosen by Claude, confirmed by the architect ("the choices are fine") |
 | v18 | 2026-12-10 | Architect, after the item 10 review: "instead of a distance away from you make it so that it has a set distance before it splits". The Splitter now splits after flying a fixed 400 px from its start, no matter where the player is (was: distance to its aim point + 250 px, which rarely split for players near the walls). 400 px is a default chosen by Claude, pending architect confirmation |
+| v19 | 2026-12-10 | Architect: "make the split try to hit the player instead" and "change the rings cooldown to 15". Then, after a first try with a 20 degree spread that rarely hit a still player, the architect: "have the 2 split to try and hit you". At the split, both Shards now start on either side of the Splitter's center (12 px left and right) and each flies straight at the player's position at that moment, so they converge on the player (was: 90 degrees left and right). The 12 px offset and "no player direction → the Splitter's own direction" are defaults chosen by Claude, pending architect confirmation. Ring spawn check every 15.0 s, first at 15.0 s (was 10.0 s) |
 
 > This document is the **single source of truth** for every agent (Developer, Evaluator, Tester).
 > Agents must read it before each task. If the code and this document disagree, the document wins
@@ -119,7 +120,7 @@ stunned if they touch the ring while trying to get out.
 |---|---|
 | Player start | Arena center (640, 400), at the start of every run |
 | Wall shape | A ring: center point, radius **150 px** (to the middle of the band), band **8 px** wide (inner edge 146 px, outer edge 154 px). Drawn as an outline circle; the inside is open floor |
-| Spawn check | Every 10.0 s; the first check is 10.0 s into the run (temporary value until more projectile types add variety, see section 6) |
+| Spawn check | Every 15.0 s; the first check is 15.0 s into the run (v19, architect; was 10.0 s) |
 | Spawn position | Ring center = the player's center at the moment of the spawn. No `rng` is used. The ring stays where it spawned (it does not follow the player) |
 | Clear space | The player's center can move up to 146 − 14 = **132 px** from the ring center before touching the band |
 | Touch rule | The player touches the ring when their circle overlaps the band: `abs(distance(player, center) − 150) ≤ 14 + 4`. This works from inside and from outside |
@@ -127,7 +128,7 @@ stunned if they touch the ring while trying to get out.
 | Warning (arming) | For the first **0.3 s** after it spawns the ring is *arming*: it flashes quickly and **cannot stun**. After that it is armed and works as above. The warning counts toward the 4.0 s lifetime (armed for the last 3.7 s). At 320 px/s the player covers 96 px in 0.3 s, less than the 132 px clear space, so they can't leave the cage by walking during the warning (a blink can). The flash toggles every 0.06 s of the wall's `age` (about 3 blinks). `isArmed()` is `age >= 0.3`; floating-point sums of frame times may arm it one frame late (e.g. frame 19 instead of 18 at 60 fps), which is accepted. A new wall gets `wall.update(dt)` in the frame it spawns (3.5 step 4), so its `age` includes that frame; this is intended |
 | Lifetime | Each wall disappears 4.0 s after it spawns |
 | Once per wall | A wall can stun the player **only once**. After its stun it is *spent*: it stays visible until it expires but can't stun again, so the player can stand on it or walk over it freely |
-| One at a time | At most **1** wall exists at once. At each spawn check, if a wall is still alive the spawn is skipped (returns null); a new wall can appear at the first check after the old one expires. With a 4 s lifetime and a 10 s check, a wall is up for 4 s, then there are 6 s without one (e.g. up 10–14 s, next at 20 s) |
+| One at a time | At most **1** wall exists at once. At each spawn check, if a wall is still alive the spawn is skipped (returns null); a new wall can appear at the first check after the old one expires. With a 4 s lifetime and a 15 s check (v19), a wall is up for 4 s, then there are 11 s without one (e.g. up 15–19 s, next at 30 s) |
 | Projectiles | Fly over walls (unchanged) |
 | Difficulty | Wall spawning does not speed up |
 
@@ -182,7 +183,7 @@ else works as before: controls, stun ring, blink, score, spawn timing and the di
 | **Lance** | Long and thin: 100 long, 10 thick, points along its path | Fast; sidestep it | 1.5x | Nidalee's spear |
 | **Wave** | Wide bar across its path: 160 wide, 16 thick | Very wide; go around it or blink through it | 1.2x | Nami's tidal wave |
 | **Crescent** | Crescent, hit circle radius 18 (v16, was 14) | Comes back: crosses the map, turns around at the far edge and crosses back | 1.1x | Ahri's orb |
-| **Splitter** | Hexagon, hit circle radius 12 | After flying a set distance (400 px, v18) it splits into two Shards (triangles, hit circle radius 6) flying 90 degrees left and right | 1.0x (Shards 1.2x) | Vel'Koz's splitting shot |
+| **Splitter** | Hexagon, hit circle radius 12 | After flying a set distance (400 px, v18) it splits into two Shards (triangles, hit circle radius 6) that both fly at the player (v19) | 1.0x (Shards 1.2x) | Vel'Koz's splitting shot |
 | **Seeker star** | Four-point star, hit circle radius 9 | Changes direction once, halfway, toward where the player is then | 1.0x | Zoe's star |
 
 **Picking a type.** Every spawn picks one of the six launchable types (Shards only come from a Splitter) at random,
@@ -234,7 +235,11 @@ every type, replaces "starts exactly on the edge" in 2.3, and Shards are not aff
 **Split details (v17, distance v18).**
 - The Splitter adds up how far it has flown. Once that reaches 400 px (v18; it no longer depends on the aim point or the player),
   it splits at the end of that frame, but only if its center is inside the arena then (otherwise it never splits and is removed normally).
-- It is replaced by two Shards placed at its center, one flying 90 degrees left and one 90 degrees right of its direction,
+- It is replaced by two Shards. **v19:** both try to hit the player. They start 12 px to the left and 12 px to the right of
+  the Splitter's center (sideways to the direction from the split point to the player), and each one aims straight at the
+  player's position at that moment, so they converge on where the player was. If the player is exactly at the split point
+  (or within 12 px of it), each Shard keeps the Splitter's own direction instead. (v17-v18: they started at the center and flew
+  90 degrees left and right of the Splitter's direction.) They fly
   at 1.2 × base speed × the Splitter's difficulty multiplier (fixed at its spawn). Shards never split or turn, and fly straight until removed.
 - The split happens after the hit check of that frame (3.5 step 6b), so the Splitter's own move is checked first.
   New Shards have no `lastMove` yet; they are hit-checked from the next frame on.
@@ -293,7 +298,7 @@ export interface IStorage { getItem(key: string): string | null; setItem(key: st
 Planned for v12 (small interfaces, so a type implements only what it needs):
 ```ts
 // Bounds (built in item 8): { kind: 'capsule'; ax: number; ay: number; bx: number; by: number; r: number }
-export interface ISplitting { takeChildren(): Projectile[]; }      // Splitter only
+export interface ISplitting { takeChildren(playerPos: Vec2): Projectile[]; } // Splitter only (playerPos added in v19)
 export interface IRetargeting { retarget(playerPos: Vec2): void; } // Seeker star only
 ```
 
@@ -314,7 +319,7 @@ export interface IRetargeting { retarget(playerPos: Vec2): void; } // Seeker sta
 | `capFrameDt` (function) | core/frameTime.ts | Frame step 0: `min(deltaMs / 1000, 0.05)`, 0 for NaN or negative |
 | `moveProjectiles` (function) | core/projectileSteps.ts | Frame step 5: moves projectiles |
 | `retargetProjectiles` (function, v16) | core/projectileSteps.ts | Frame step 5b: calls `retarget(playerPos)` on every projectile that implements `IRetargeting` |
-| `splitProjectiles` (function, v17) | core/projectileSteps.ts | Frame step 6b: replaces each Splitter that is due with its Shards |
+| `splitProjectiles` (function, v17) | core/projectileSteps.ts | Frame step 6b: replaces each Splitter that is due with its Shards, aimed at the given player position (v19) |
 | `removeOutsideProjectiles` (function) | core/projectileSteps.ts | End of frame step 6: returns the projectiles still inside the arena + margin |
 | `resolveProjectileHit` (function) | core/projectileSteps.ts | Frame step 6: swept player-vs-projectile check; on a hit sets `player.alive = false` and returns the projectile |
 | `resolveWallStun` (function) | core/wallStun.ts | Frame step 3: finds the first armed, non-spent wall touching a stunnable player, stuns the player, and marks that wall spent |
@@ -421,7 +426,7 @@ flowchart LR
    5b (v16). `retargetProjectiles(projectiles, player.position)`: the Seeker star's one turn decision, using the player's position after this frame's movement.
 6. `resolveProjectileHit(player, playerStart, projectiles, dt, collision)`: swept check of player vs projectiles (start and end of this frame for both) → on hit: the player
    dies: `score.commit()`, pause GameScene and launch GameOverScene (2.3 Screens); the frame is still drawn.
-   6b (v17). `splitProjectiles(projectiles, arena)`: each Splitter due to split (Split details, 2.8) is replaced by its two Shards (`ISplitting.takeChildren()`).
+   6b (v17). `splitProjectiles(projectiles, arena, player.position)` (player position added in v19): each Splitter due to split (Split details, 2.8) is replaced by its two Shards (`ISplitting.takeChildren(playerPos)`).
    After the check (hit or not) and the split: `removeOutsideProjectiles(projectiles, arena)` keeps only those inside the arena + margin (F5).
 7. `renderer.draw()`, `hud.draw()`.
 
@@ -474,7 +479,7 @@ that responsibility needs**. This is SRP and ISP applied to the agents themselve
 | V5 | Blink: lands on the cursor or 150 px toward it, then blocked for 3 s; arena, ring and projectile rules from 2.3 (v9) | Unit test |
 | V6 | Stun: 1.0 s stun, frozen in place (position unchanged by the stun), 1.5 s immunity, each wall stuns at most once, no stun-lock (F4) | Unit test |
 | V7 | Projectiles are removed outside the arena + 20 px, and walls are removed after 4 s (F5) | Unit test |
-| V13 | Wall spawning: every 10 s, a ring centered on the player's position (radius 150, band 8), only one wall at a time; no stun during the 0.3 s warning; touching the band from inside or outside stuns, the open inside does not (2.4) | Unit test |
+| V13 | Wall spawning: every 15 s (v19), a ring centered on the player's position (radius 150, band 8), only one wall at a time; no stun during the 0.3 s warning; touching the band from inside or outside stuns, the open inside does not (2.4) | Unit test |
 | V14 | F2: with 100 projectiles on screen the game stays at ≥ ~50 fps. Dev builds only: pressing **P** spawns 100 projectiles at once, and an FPS counter is shown in a corner (both hidden in production builds, `import.meta.env.DEV`) | Human, using the debug key; the result is written in the tester log. Item 5: architect reports the fps with a P burst is fine. 2026-12-03: architect reports the frame rate is good in the finished game (no number given) |
 | V8 | A fast projectile cannot tunnel through the player (F3) | Unit test with a swept check |
 | V9 | Difficulty: base values for 0–10 s, × 0.9 / × 1.1 per 10 s step, interval floor 250 ms, speed cap 2.5×, existing projectiles keep their speed; Spawner guard for tiny intervals (2.3) | Unit test |
@@ -505,7 +510,7 @@ that responsibility needs**. This is SRP and ISP applied to the agents themselve
 
 ## 6. Open questions (to be resolved in later revisions)
 - Should a held right button keep updating the target? (v1: **yes**.)
-- After items 8-10: revisit the 10 s wall spawn check from v4 and the spawn interval (more types may make the late game too hard).
+- After items 8-10: revisit the 10 s wall spawn check from v4 and the spawn interval (more types may make the late game too hard). (v19, architect: ring check is now 15 s; the projectile spawn interval is unchanged.)
 - v12: are equal chances for all types from the start fair, or too hard early on? (v17, architect: equal chances are ok for now.)
 - `CollisionSystem.circleRect` is unused since v7 (no rect hazards). Keep it for future hazard types or drop it.
 - Not built, by decision of the architect: MenuScene. UC1 (start from menu) in 3.4, `MenuScene` in 3.2 and "Menu" in section 5 item 7 do not apply; the page opens straight into a run.

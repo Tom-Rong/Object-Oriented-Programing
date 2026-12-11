@@ -13,6 +13,7 @@ import {
 import { ARENA, SHARD, SPLITTER } from '../src/core/config';
 import type { Vec2 } from '../src/core/interfaces';
 import { seededRng } from './helpers';
+import { arenaOverlap } from './arenaOverlap';
 
 const cs = new CollisionSystem();
 const W = ARENA.width;
@@ -28,7 +29,7 @@ function frame(player: Player, list: Projectile[], dt = DT) {
   moveProjectiles(list, dt);
   retargetProjectiles(list, player.position);
   const hit = resolveProjectileHit(player, start, list, dt, cs);
-  const split = splitProjectiles(list, ARENA);
+  const split = splitProjectiles(list, ARENA, player.position);
   return { hit, split, kept: removeOutsideProjectiles(split, ARENA) };
 }
 
@@ -39,13 +40,16 @@ function launch(target: Vec2, roll: number, speed = 180): Splitter {
   return spawner.spawn(target, speed, () => { const r = first ? 0 : roll; first = false; return r; }) as Splitter;
 }
 
+/** Any player position, for tests where the Shards' direction does not matter. */
+const SOMEWHERE = { x: 640, y: 100 };
+
 /** A Splitter at (0, 400) flying right at 180 px/s: splits after 400 px (v18). */
 const make = () => new Splitter({ x: 0, y: 400 }, { x: 180, y: 0 });
 
-describe('config (doc 2.8 v17, v18)', () => {
-  it('Splitter: radius 12, 1.0x, splits after flying 400 px; Shard: radius 6, 1.2x', () => {
+describe('config (doc 2.8 v17-v19)', () => {
+  it('Splitter: radius 12, 1.0x, splits after flying 400 px; Shard: radius 6, 1.2x, starts 12 px to the side', () => {
     expect(SPLITTER).toEqual({ radius: 12, speed: 1.0, splitDistance: 400 });
-    expect(SHARD).toEqual({ radius: 6, speed: 1.2 });
+    expect(SHARD).toEqual({ radius: 6, speed: 1.2, sideOffset: 12 });
   });
 });
 
@@ -100,16 +104,16 @@ describe('Split details (doc 2.8 v17)', () => {
     const p = make();
     p.update(2.2); // 396 px
     expect(p.due).toBe(false);
-    expect(p.takeChildren()).toEqual([]);
+    expect(p.takeChildren(SOMEWHERE)).toEqual([]);
     p.update(0.05); // 405 px: reached in this frame, which was a straight move
     expect(p.lastMove).toEqual({ x: 9, y: 0 });
     expect(p.due).toBe(true);
-    const children = p.takeChildren();
+    const children = p.takeChildren(SOMEWHERE);
     expect(children).toHaveLength(2);
     expect(p.due).toBe(false);
-    expect(p.takeChildren()).toEqual([]);
+    expect(p.takeChildren(SOMEWHERE)).toEqual([]);
     p.update(1);
-    expect(p.takeChildren()).toEqual([]);
+    expect(p.takeChildren(SOMEWHERE)).toEqual([]);
   });
 
   it('exactly reaching the split distance as a float sum of frames counts', () => {
@@ -119,41 +123,75 @@ describe('Split details (doc 2.8 v17)', () => {
     expect(frames).toBe(4000);
   });
 
-  it('the two Shards start at its center, 90 degrees left and right of its direction, at 1.2x base x its multiplier', () => {
+  it('v19: the two Shards start 12 px left and right of its center (sideways to the player) and both fly straight at the player', () => {
     const p = new Splitter({ x: 100, y: 100 }, { x: 3 * 54, y: 4 * 54 }); // 270 px/s = 1.5x multiplier
-    p.update(2);
-    const [left, right] = p.takeChildren();
+    p.update(2); // at (424, 532)
+    const player = { x: 424, y: 232 }; // 300 px straight up from the split point
+    const [left, right] = p.takeChildren(player);
+    // Toward the player is up, so on screen left is -x and right is +x.
+    expect(left.position.x).toBeCloseTo(412, 9);
+    expect(left.position.y).toBeCloseTo(532, 9);
+    expect(right.position.x).toBeCloseTo(436, 9);
+    expect(right.position.y).toBeCloseTo(532, 9);
     for (const s of [left, right]) {
       expect(s).toBeInstanceOf(Shard);
-      expect(s.position).toEqual(p.position);
-      expect(s.position).not.toBe(p.position);
       expect(speedOf(s)).toBeCloseTo(180 * 1.5 * 1.2, 9);
-      expect(s.velocity.x * p.velocity.x + s.velocity.y * p.velocity.y).toBeCloseTo(0, 9); // at a right angle
+      const to = { x: player.x - s.position.x, y: player.y - s.position.y };
+      expect(s.velocity.x * to.y - s.velocity.y * to.x).toBeCloseTo(0, 6); // on the line to the player
+      expect(s.velocity.x * to.x + s.velocity.y * to.y).toBeGreaterThan(0); // toward it
       expect(s.lastMove).toEqual({ x: 0, y: 0 }); // no move yet
     }
-    // y points down: flying down-right (3, 4), left is up-right (4, -3) and right is down-left (-4, 3).
-    expect(left.velocity.x).toBeCloseTo(4 * 64.8, 9);
-    expect(left.velocity.y).toBeCloseTo(-3 * 64.8, 9);
-    expect(right.velocity.x).toBeCloseTo(-4 * 64.8, 9);
-    expect(right.velocity.y).toBeCloseTo(3 * 64.8, 9);
+    expect(left.velocity.x).toBeGreaterThan(0); // they converge
+    expect(right.velocity.x).toBeLessThan(0);
     expect(p.shardSpeed).toBeCloseTo(324, 9);
   });
 
-  it('flying right on screen: the left Shard flies up, the right one down', () => {
+  it('v19: the player behind the Splitter: the Shards turn back toward the player', () => {
+    const p = make();
+    p.update(5); // at (900, 400), flying right
+    const player = { x: 100, y: 400 };
+    for (const s of p.takeChildren(player)) {
+      expect(s.position.x).toBeCloseTo(900, 9);
+      expect(Math.abs(s.position.y - 400)).toBeCloseTo(12, 9);
+      const to = { x: player.x - s.position.x, y: player.y - s.position.y };
+      const len = Math.hypot(to.x, to.y);
+      expect(s.velocity.x).toBeCloseTo((to.x / len) * 216, 9);
+      expect(s.velocity.y).toBeCloseTo((to.y / len) * 216, 9);
+    }
+  });
+
+  it.each([
+    ['exactly at the split point', { x: 0, y: 0 }],
+    ['11.9 px away', { x: 0, y: 11.9 }],
+    ['exactly 12 px away', { x: -12, y: 0 }],
+    ['not finite', { x: NaN, y: NaN }],
+  ])('v19: player %s: both keep the Splitter direction, 12 px either side of it', (_n, offset) => {
+    const p = make();
+    p.update(5); // at (900, 400), flying right
+    const [left, right] = p.takeChildren({ x: 900 + offset.x, y: 400 + offset.y });
+    expect(left.position).toEqual({ x: 900, y: 388 }); // flying right, left is up on screen
+    expect(right.position).toEqual({ x: 900, y: 412 });
+    for (const s of [left, right]) {
+      expect(s.velocity.x).toBeCloseTo(216, 9);
+      expect(s.velocity.y).toBeCloseTo(0, 9);
+    }
+  });
+
+  it('v19: 12.01 px away the Shards already aim at the player', () => {
     const p = make();
     p.update(5);
-    const [left, right] = p.takeChildren();
-    expect(left.velocity.x).toBeCloseTo(0, 9);
-    expect(left.velocity.y).toBeCloseTo(-216, 9);
-    expect(right.velocity.y).toBeCloseTo(216, 9);
+    const [left] = p.takeChildren({ x: 900, y: 400 - 12.01 });
+    expect(left.velocity.y).toBeLessThan(0);
+    expect(left.velocity.x).toBeGreaterThan(0);
   });
 
   it('a long frame past the split distance splits at the end of that frame, from where it is then', () => {
     const p = make();
     p.update(6); // 1080 px
     expect(p.due).toBe(true);
-    const [left] = p.takeChildren();
-    expect(left.position).toEqual({ x: 1080, y: 400 });
+    const [left, right] = p.takeChildren(SOMEWHERE);
+    expect((left.position.x + right.position.x) / 2).toBeCloseTo(1080, 9); // either side of where it is then
+    expect((left.position.y + right.position.y) / 2).toBeCloseTo(400, 9);
   });
 
   it('zero or negative dt does not move it or make it due', () => {
@@ -172,7 +210,7 @@ describe('splitProjectiles (doc 3.5 step 6b)', () => {
     const later = new Projectile({ x: 20, y: 20 }, { x: 180, y: 0 });
     p.update(5);
     const list = [bolt, p, later];
-    const out = splitProjectiles(list, ARENA);
+    const out = splitProjectiles(list, ARENA, SOMEWHERE);
     expect(out).toHaveLength(4);
     expect(out[0]).toBe(bolt);
     expect(out[1].kind).toBe('shard');
@@ -184,7 +222,7 @@ describe('splitProjectiles (doc 3.5 step 6b)', () => {
   it('a Splitter that is not due is kept', () => {
     const p = make();
     p.update(1);
-    expect(splitProjectiles([p], ARENA)).toEqual([p]);
+    expect(splitProjectiles([p], ARENA, SOMEWHERE)).toEqual([p]);
   });
 
   it('reaching the arena edge before the split distance: it never splits and is removed normally', () => {
@@ -193,7 +231,7 @@ describe('splitProjectiles (doc 3.5 step 6b)', () => {
     let frames = 0;
     while (list.length && frames < 200) {
       moveProjectiles(list, DT);
-      list = splitProjectiles(list, ARENA);
+      list = splitProjectiles(list, ARENA, SOMEWHERE);
       expect(list).toEqual([p]);
       list = removeOutsideProjectiles(list, ARENA);
       frames++;
@@ -206,18 +244,44 @@ describe('splitProjectiles (doc 3.5 step 6b)', () => {
     const p = new Splitter({ x: W - 400, y: 400 }, { x: 400, y: 0 });
     p.update(1); // center at x = W exactly
     expect(p.due).toBe(true);
-    expect(splitProjectiles([p], ARENA).map((q) => q.kind)).toEqual(['shard', 'shard']);
+    expect(splitProjectiles([p], ARENA, SOMEWHERE).map((q) => q.kind)).toEqual(['shard', 'shard']);
+  });
+
+  it('v19: a Shard that starts up to 12 px outside the arena is kept, enters and reaches the player', () => {
+    const p = new Splitter({ x: W - 400, y: 400 }, { x: 400, y: 0 });
+    p.update(1); // center at x = W exactly
+    const player = new Player({ x: W - 14, y: 100 }); // toward it is up, so right is +x: one Shard starts at x = W + 12
+    const shards = splitProjectiles([p], ARENA, player.position);
+    const xs = shards.map((q) => q.position.x).sort((a, b) => a - b);
+    expect(xs[0]).toBeCloseTo(W - 12, 0); // the player is almost straight above
+    expect(xs[1]).toBeCloseTo(W + 12, 0);
+    expect(xs[1]).toBeGreaterThan(W + 11.9);
+    expect(removeOutsideProjectiles(shards, ARENA)).toEqual(shards);
+    for (const s of shards) {
+      const alone = new Player({ ...player.position });
+      let list: Projectile[] = [s];
+      let hit: Projectile | null = null;
+      let entered = false;
+      for (let i = 0; i < 200 && !hit && list.length; i++) {
+        const r = frame(alone, list);
+        entered ||= arenaOverlap(s) > 0;
+        hit = r.hit;
+        list = r.kept;
+      }
+      expect(entered).toBe(true);
+      expect(hit).toBe(s);
+    }
   });
 
   it('a due Splitter outside the arena that is skipped is not due any more after its next move', () => {
     const p = new Splitter({ x: W, y: 400 }, { x: 250, y: 0 });
     p.update(1.7); // 425 px: due, at x = W + 425
     expect(p.due).toBe(true);
-    expect(splitProjectiles([p], ARENA)).toEqual([p]);
+    expect(splitProjectiles([p], ARENA, SOMEWHERE)).toEqual([p]);
     p.position = { x: 640, y: 400 }; // even if it were inside again (tests only)
     p.update(0.05);
     expect(p.due).toBe(false);
-    expect(splitProjectiles([p], ARENA)).toEqual([p]);
+    expect(splitProjectiles([p], ARENA, SOMEWHERE)).toEqual([p]);
   });
 
   it('Shards fly straight until they are fully outside (+ 20 px), then are removed', () => {
@@ -228,7 +292,7 @@ describe('splitProjectiles (doc 3.5 step 6b)', () => {
     let velocities: Vec2[] = [];
     while (list.length && frames < 400) {
       moveProjectiles(list, DT);
-      list = splitProjectiles(list, ARENA);
+      list = splitProjectiles(list, ARENA, SOMEWHERE);
       if (!shards.length && list.length === 2) {
         shards = [...list];
         velocities = shards.map((q) => ({ ...q.velocity }));
@@ -240,8 +304,8 @@ describe('splitProjectiles (doc 3.5 step 6b)', () => {
     expect(shards).toHaveLength(2);
     shards.forEach((q, i) => {
       expect(q.velocity).toEqual(velocities[i]); // never turned
-      expect(q.position.x).toBeCloseTo(405, 6); // split at the end of the frame that reached 400 px, then straight up or down
-      expect(q.position.y + 6 < -20 || q.position.y - 6 > H + 20).toBe(true);
+      expect(q.isOutside(ARENA)).toBe(true);
+      expect(q.position.y + 6).toBeLessThan(-20); // aimed up toward (640, 100) from the split point (405, 400)
       expect(speedOf(q)).toBeCloseTo(216, 9);
     });
   });
@@ -269,9 +333,9 @@ describe('Splitter hits (V17)', () => {
     expect(second.hit?.kind).toBe('shard');
   });
 
-  it('a Shard kills a still player standing on its path, also while stunned or immune', () => {
+  it('a Shard kills a still player close to the split point, also while stunned or immune', () => {
     for (const wait of [-1, 0, 1.0]) {
-      const spot = { x: 405, y: 150 };
+      const spot = { x: 405, y: 360 }; // 40 px from the split point: out of the Splitter's reach (12 + 14), inside a Shard's
       const player = new Player(spot);
       if (wait >= 0) {
         player.applyStun(new StunWall(spot));
@@ -287,6 +351,43 @@ describe('Splitter hits (V17)', () => {
       expect(hit?.kind).toBe('shard');
       expect(player.alive).toBe(false);
     }
+  });
+
+  it.each([
+    ['40 px above', { x: 405, y: 360 }],
+    ['100 px above', { x: 405, y: 300 }],
+    ['250 px above', { x: 405, y: 150 }],
+    ['380 px below', { x: 405, y: 780 }],
+    ['behind, near the start', { x: 100, y: 300 }],
+    ['far ahead and below', { x: 1200, y: 700 }],
+    ['a corner', { x: 14, y: 14 }],
+  ])('v19: a still player %s (off the Splitter path) is hit by each of the two Shards', (_n, spot) => {
+    // The Splitter flies along y = 400 and splits at (405, 400); every spot is more than 12 + 14 px from that path.
+    const split = splitProjectiles((() => { const p = make(); p.update(2.25); return [p]; })(), ARENA, spot);
+    expect(split.map((q) => q.kind)).toEqual(['shard', 'shard']);
+    for (const s of split) {
+      const player = new Player(spot);
+      let list: Projectile[] = [s];
+      let hit: Projectile | null = null;
+      for (let i = 0; i < 400 && !hit && list.length; i++) {
+        const r = frame(player, list);
+        hit = r.hit;
+        list = r.kept;
+      }
+      expect(hit).toBe(s);
+    }
+  });
+
+  it('v19: a still player beside the path is killed in a full run (Splitter, split, Shards)', () => {
+    const player = new Player({ x: 405, y: 150 });
+    let list: Projectile[] = [make()];
+    let hit: Projectile | null = null;
+    for (let i = 0; i < 400 && !hit && list.length; i++) {
+      const r = frame(player, list);
+      hit = r.hit;
+      list = r.kept;
+    }
+    expect(hit?.kind).toBe('shard');
   });
 
   it('a Shard at 20000 px/s cannot tunnel', () => {
@@ -318,7 +419,7 @@ describe('Splitter paths (V16, F5, F8)', () => {
             expect(Math.hypot(q.position.x - b.x, q.position.y - b.y)).toBeCloseTo(speedOf(q) * DT, 6);
           }
           entered ||= centerInside(p.position);
-          const split = splitProjectiles(list, ARENA);
+          const split = splitProjectiles(list, ARENA, target); // the still player
           if (!split.includes(p) && list.includes(p)) {
             splits++;
             expect(centerInside(p.position)).toBe(true);

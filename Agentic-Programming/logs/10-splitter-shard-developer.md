@@ -147,3 +147,54 @@ next side before 400 px.
 
 **Design issues:** none. A note: the 400 px count starts at the spawn point, which is up to 12 px outside the arena,
 so the split happens about 388-400 px inside, as the doc says ("from its start").
+
+## v19 follow-up: Shards fly at the player; ring check every 15 s
+Architect: "make the split try to hit the player instead" and "change the rings cooldown to 15". A first try
+(Shards 20 degrees either side of the direction to the player) rarely hit a still player: 1-9% of Splitters, because the
+Shards passed beside them. The architect then asked: "have the 2 split to try and hit you". Doc v19: 2.8 types table
+and Split details, 2.4 Spawn check, 3.1 `ISplitting`, 3.5 step 6b, V13. The 20 degree version was replaced.
+
+| File | Change |
+|---|---|
+| `src/core/config.ts` | `SHARD.sideOffset: 12` (px); `WALL.spawnInterval` 10.0 → 15.0 |
+| `src/core/interfaces.ts` | `ISplitting.takeChildren(playerPos: Vec2)` |
+| `src/core/projectiles/Splitter.ts` | `takeChildren(playerPos)`: the Shards start 12 px left and right of its center, sideways to the direction from the center to the player (left = counterclockwise on screen), and each flies straight at the player's position, so they converge. If the player is within 12 px (distance <= 12) or the position is not finite, the sideways offset uses its own direction and both fly in its own direction |
+| `src/core/projectileSteps.ts` | `splitProjectiles(projectiles, arena, playerPos)` passes the position on |
+| `src/game/scenes/GameScene.ts` | Step 6b passes `this.player.position` (after this frame's movement, as for the Seeker star) |
+| `tests/Splitter.test.ts` | New tests: start points 12 px either side and both on the line to the player; a player behind the Splitter; fallbacks (0, 11.9 and exactly 12 px away, NaN) and 12.01 px aiming; a Shard starting 12 px outside the arena is kept, enters and hits; a still player at 7 places (40-380 px from the split point, behind, ahead, a corner) is hit by *each* Shard; a full run kills a still player beside the path |
+| `tests/HitBruteForce.test.ts`, `tests/ProjectileTypes.test.ts`, `tests/paceSimulation.ts` | Pass the player's position to `splitProjectiles` (the pace simulation uses the still player's place) |
+| `tests/WallSpawner.test.ts`, `tests/PlayerStun.test.ts`, `tests/config.test.ts` | V13: first check at 15.0 s (not at 10 s), checks at 15/30/45/60 s, 4 checks per minute, timeline 15-19 s / 30-34 s / 45-49 s, skip-while-alive case with a 35 s lifetime |
+
+**Off-center start points.**
+- *Split frame:* the split still happens after the hit check (step 6b), so only the Splitter's own move is checked in that frame.
+- *First frame:* new Shards have `lastMove` zero and are hit-checked from the next frame. Their swept check then runs from their
+  real start point (the brute-force test records each new Shard's start point and agrees with the swept check in 86+ first-Shard frames).
+- *Removal:* a Splitter only splits with its center inside the arena, so a Shard starts at most 12 px outside. It is
+  removed only at 6 + 20 = 26 px outside, and it flies toward the player, who is inside. A test covers a split
+  exactly on the right edge, where one Shard starts at x = W + 12.
+
+**Splitter outcomes with a still player** (5000 Splitter launches per row, 180 px/s, 60 fps; the run stops at the first hit):
+
+| Player | Splits | Splitter hits first | A Shard hits | Leaves without hitting |
+|---|---|---|---|---|
+| center | 88.8% | 11.2% | 88.8% | 0% |
+| top edge | 80.2% | 19.8% | 80.2% | 0% |
+| left edge | 73.3% | 26.7% | 73.3% | 0% |
+| corner (14, 14) | 70.0% | 30.0% | 70.0% | 0% |
+| far corner | 69.0% | 31.0% | 69.0% | 0% |
+| random place | 77.0% | 23.0% | 77.0% | 0% |
+
+A still player is always hit: by the Splitter itself if they are within its 400 px, otherwise by the Shards after every split
+(20 degree version: 1.3-8.5% Shard hits). To survive, the player must move after the split, as with the other aimed types.
+
+**Pace (40 seeds x 60 s per row).** The numbers did not change: longest empty gap 0.600 s (far corner, 0 s start; limit
+2.0 s), slowest entry 0.150 s (limit 1.0 s), 0 removed before entering; at the cap at most 0.100 s / 0.067 s.
+
+**Results.** `npm test`: 26 files, 646 tests pass. `npm run build`: pass. `grep phaser src/core`: no matches. Not checked in a browser.
+
+**Design issues / choices**
+1. "Within 12 px" is taken as distance <= 12. A non-finite player position also uses the fallback.
+2. In the fallback the 12 px sideways offset still applies, using the Splitter's own direction, so the two Shards fly
+   side by side, 24 px apart (the doc says they "keep the Splitter's own direction" and does not say where they start).
+3. "Left" is counterclockwise as seen on screen; the order of `takeChildren` stays [left, right].
+4. For the architect (V18): Shards that converge on a still player always hit it. Whether that feels fair is a play-test question.

@@ -16,4 +16,4 @@ export interface ILethal { readonly lethal: true; }                // touching i
 export interface IStunning { readonly stunDuration: number; }      // seconds
 export interface IStorage { getItem(key: string): string | null; setItem(key: string, value: string): void; } // v10
 export interface IRetargeting { retarget(playerPos: Vec2): void; } // v12: Seeker star only
-export interface ISplitting { takeChildren(): Projectile[]; }      // v12: Splitter only
+export interface ISplitting { takeChildren(playerPos: Vec2): Projectile[]; } // Splitter only (playerPos added in v19)

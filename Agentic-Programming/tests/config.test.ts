@@ -27,8 +27,8 @@ describe('config (doc v13)', () => {
     expect('pushback' in STUN).toBe(false);
   });
 
-  it('ring radius 150, band 8, check every 10.0 s, 0.3 s arming, 4.0 s lifetime, max 1 (doc 2.4 v7)', () => {
-    expect(WALL).toEqual({ ringRadius: 150, thickness: 8, spawnInterval: 10.0, armTime: 0.3, lifetime: 4.0, max: 1 });
+  it('ring radius 150, band 8, check every 15.0 s (v19), 0.3 s arming, 4.0 s lifetime, max 1 (doc 2.4 v7)', () => {
+    expect(WALL).toEqual({ ringRadius: 150, thickness: 8, spawnInterval: 15.0, armTime: 0.3, lifetime: 4.0, max: 1 });
   });
 
   it('removed v5 square-wall values are gone (size, spawnDistance, maxRetries)', () => {

@@ -88,3 +88,83 @@ then `splitProjectiles`, then `removeOutsideProjectiles`.
 
 ## Bug list
 None.
+
+---
+
+## v19 re-test: Shards aim at the player; ring check every 15 s
+
+Doc: DEVELOPMENT_DOC.md v19 (v19 row, 2.4 Spawn check and One at a time rows, 2.8 Split details, 3.1 `ISplitting.takeChildren(playerPos)`,
+3.5 step 6b, V13). Uncommitted working tree on top of HEAD 77611cc.
+Inputs: "v19 follow-up" in logs/10-splitter-shard-developer.md, "v19 re-evaluation" in logs/10-splitter-shard-evaluator.md (PASS).
+Changed source: `config.ts` (`WALL.spawnInterval: 15.0`, `SHARD.sideOffset: 12`), `interfaces.ts`, `projectiles/Splitter.ts`, `projectileSteps.ts`, `GameScene.ts`.
+
+### Verdict (v19): **PASS**
+
+### Commands (v19)
+| Command | Result |
+|---|---|
+| `npm run build` | `tsc --noEmit` 0 errors; vite: 62 modules, `dist/assets/index-CyWDGoFs.js` 1,522.91 kB (353.61 kB gzip), built in 4.6 s |
+| `npm test` | 26 files, **646 tests, all pass** |
+| `phaser` imports in `src/core` | none |
+
+### Own simulations (v19, scratchpad, `npx vite-node`)
+The same setup as above (real Spawner and factory, steps 5, 5b, 6, 6b, remove; 30 seeds x 60 s; 10% of frames at 0.05 s; every third seed at the cap),
+now with `splitProjectiles(list, ARENA, playerPos)`. For every split I worked out where the Shards should be from the doc: start = center
+plus or minus 12 px sideways to the line to the player, and each flies straight at the player. If the player is 12 px away or closer, or not finite,
+they keep the Splitter's direction. My player never dies, so runs keep going after hits. That is how the fallback case was reached.
+
+| Measure | A: wandering player | B: still player in a corner | C: still player at the center |
+|---|---|---|---|
+| Splits / Splitters removed unsplit | 891 / 0 | 639 / 258 (71%) | 870 / 0 |
+| Shards: wrong start point / wrong direction / wrong speed / `lastMove` not zero / can split or turn | 0 / 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 / 0 |
+| Fallback splits (player within 12 px; only after a hit) | 2 | 14 | 50 |
+| Shards starting outside the arena / most px outside | 0 | 161 / 11.88 px | 0 |
+| Split before 400 px / more than one frame late / outside / twice | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 |
+| Hit comparisons (Splitter, Shard, probes on split and first Shard frames) / mismatches | 262,754 / **0** | 189,121 / **0** | 261,489 / **0** |
+| Stationary frames / removed early / removed without ever entering (Shards now tracked too) | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 |
+| Shards that touched the (immortal) player | 346 of 1,782 | 1,250 of 1,278 | 1,730 of 1,740 |
+| Most alive at once | 19 | 19 | 18 |
+
+The largest overshoot past 400 px was 21.6 px. That is one 0.05 s frame at 2.5x (22.5 px), so the split still happens at the end of the frame that reached 400 px.
+
+**Ring timing (V13).** I ran `WallSpawner` with `walls` kept as in GameScene for 120 s at dt 1/60, 1/144, 1/30 and 0.05. Spawn checks came at
+15, 30, 45 ... 120 s. With 1/30 s frames each check was one frame late (15.033 s), which is the float-sum lateness 2.4 already accepts. 8 rings spawned in 120 s,
+never more than 1 alive. `GameScene` uses the default `new WallSpawner()`, so it gets the 15 s from config.
+
+### Criteria (v19)
+| ID | Result | Notes |
+|---|---|---|
+| V1 | PASS | 0 TypeScript errors |
+| V2 | PASS | 646/646 |
+| V3 / F7 | PASS | No Phaser import in `src/core` |
+| V13 | PASS | WallSpawner/config/PlayerStun tests use 15 s (due at exactly 15.0 s and not before, 4 checks per minute, one ring at a time); my timing sim agrees. The 2.4 "One at a time" row now reads 15 s as well (evaluator doc gap 1 is resolved in the doc) |
+| V15 | PASS | Shard radius 6, 1.2x, `sideOffset` 12; kinds unchanged and unique; equal chances unchanged |
+| V16 / F5 / F8 | PASS | Shards that start up to 12 px outside are kept (removal is at 6 + 20 px), they enter and fly toward the player. Test at line 250, and sim B: 161 such Shards, 0 removed early or without entering |
+| V17 / F3 | PASS | 713,364 comparisons with off-center Shard starts, 0 mismatches; HitBruteForce.test.ts passes `player.position`; tests: still player beside the path is killed in a full run, Shard kills a stunned or immune player |
+| V19 / F9 | PASS | Pace tests pass; no type below 1.0x. The evaluator's v19 pace sim found the same longest gap as before (0.650 s, limit 2.0 s) |
+| V20 (gameplay part) | PASS | No skin code changed; SkinManager suite passes; Shards are drawn from their own velocity, so they point at the player |
+| V4-V11 (regression) | PASS | Their suites pass |
+| V12, V14 / F2, V18, V20 (looks) | NOT TESTED (needs human) | |
+
+### Missing tests (v19)
+None. Every v19 rule has a test:
+- Start points 12 px either side, sideways to the player: line 126.
+- Both Shards fly at the player: lines 126 and 149 (this one has the player behind the Splitter).
+- Fallback at 0 px, 11.9 px, exactly 12 px and not finite: line 163.
+- 12.01 px already aims at the player: line 180.
+- Shards that start outside are kept: line 250.
+- Full-run kill: line 381.
+- The 15 s ring check: WallSpawner tests.
+
+### Observations (v19, not failures)
+1. **The fallback still offsets both Shards by 12 px.** When the player is within 12 px, the code moves both Shards 12 px sideways using the Splitter's own direction, so they fly side by side. The doc only says they "keep the Splitter's own direction". This is reachable only after a hit, and the test at line 163 pins this behavior (evaluator observation 2, doc gap 2).
+2. **A still player is almost always hit.** With a still player at the center, 1,730 of 1,740 Shards reached them. This is what the architect asked for, but fairness belongs in V18, especially at the cap: Shards fly at 540 px/s.
+3. **Ring checks can run one frame late.** `WallSpawner.update` has no 1e-9 tolerance, unlike `Spawner`. At some frame rates a check comes one frame late (15.033 s at 30 fps). 2.4 accepts this, and it was already true before v19.
+
+### Human checklist additions (v19)
+- [ ] Shards converge on you: can you dodge them by walking or blinking, also at the cap (540 px/s, from about 400 px into a Splitter's flight)?
+- [ ] Is the 12 px start offset readable (two Shards visibly pop out on either side)? The doc marks it "pending architect confirmation".
+- [ ] Does a ring every 15 s (instead of 10 s) feel right?
+
+### Bug list (v19)
+None.

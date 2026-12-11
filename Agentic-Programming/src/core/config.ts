@@ -29,7 +29,7 @@ export const STUN = {
 export const WALL = {
   ringRadius: 150,     // px, ring center to the MIDDLE of the band (inner edge 146, outer edge 154)
   thickness: 8,        // px, band width
-  spawnInterval: 10.0, // s, first check at 10.0 s (v4, temporary, see doc section 6)
+  spawnInterval: 15.0, // s, first check at 15.0 s (v19, was 10.0 s)
   armTime: 0.3,        // s, flashing warning after spawn: cannot stun yet (counts toward lifetime)
   lifetime: 4.0,       // s (v5, was 8.0)
   max: 1,              // walls alive at once (v4: one at a time)
@@ -53,8 +53,8 @@ export const CRESCENT = { radius: 18, speed: 1.1, returnShift: 200 } as const;
 export const SEEKER = { radius: 9, speed: 1.0, noTurnDistance: 120 } as const;
 /** Splitter (v18): splits once, after flying 400 px from its start, into two Shards (only if its center is inside the arena then). */
 export const SPLITTER = { radius: 12, speed: 1.0, splitDistance: 400 } as const;
-/** Shard: comes only from a Splitter; flies 90 degrees left or right of it at 1.2 x base speed x its multiplier. */
-export const SHARD = { radius: 6, speed: 1.2 } as const;
+/** Shard (v19): comes only from a Splitter; starts 12 px left or right of its center and flies straight at the player, at 1.2 x base speed x its multiplier. */
+export const SHARD = { radius: 6, speed: 1.2, sideOffset: 12 } as const;
 
 /** Frame time cap (doc 2.3 v6, 3.5 step 0): dt passed to core is at most 0.05 s. */
 export const FRAME = {

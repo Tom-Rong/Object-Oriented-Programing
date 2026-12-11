@@ -38,7 +38,7 @@ export function simulatePace(seed: number, from: number, seconds: number, player
     }
     moveProjectiles(list, DT);
     if (player) retargetProjectiles(list, player); // the Seeker star turns toward it (doc 2.8)
-    list = splitProjectiles(list, { width: 1280, height: 800 }); // step 6b: Shards are already inside the arena
+    list = splitProjectiles(list, { width: 1280, height: 800 }, player ?? { x: 640, y: 400 }); // step 6b: Shards aim at the still player
     let overlapping = false;
     for (const p of list) {
       if (arenaOverlap(p) <= 1e-9) continue;

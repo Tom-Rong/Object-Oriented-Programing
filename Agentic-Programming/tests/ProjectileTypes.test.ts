@@ -239,7 +239,7 @@ describe('paths (V16, F5, F8)', () => {
       retargetProjectiles(list, player.position);
       list.forEach((p, i) => { if (p.position.x === before[i].x && p.position.y === before[i].y) throw new Error('not moving'); });
       // Step 6b: the only change inside the arena is a Splitter replaced by its two Shards (doc 2.8, F8).
-      const split = splitProjectiles(list, ARENA);
+      const split = splitProjectiles(list, ARENA, player.position);
       const was = new Set(list);
       const now = new Set(split);
       for (const p of list) if (!now.has(p)) { splits++; if (p.kind !== 'splitter') throw new Error('vanished'); }
@@ -277,7 +277,7 @@ describe('paths (V16, F5, F8)', () => {
     for (let i = 0; i < 400; i++) {
       moveProjectiles(list, DT);
       retargetProjectiles(list, { x: 640, y: 400 });
-      list = removeOutsideProjectiles(splitProjectiles(list, ARENA), ARENA);
+      list = removeOutsideProjectiles(splitProjectiles(list, ARENA, { x: 640, y: 400 }), ARENA);
     }
     expect(list).toEqual([]);
   });

@@ -156,7 +156,7 @@ function run(seed: number, from: number, seconds: number, stats: Stats) {
       if (special) probe(p, start, dt, probeRng, stats, special);
     }
     fresh.clear();
-    const split = splitProjectiles(list, ARENA);
+    const split = splitProjectiles(list, ARENA, player.position);
     for (const p of split) if (!starts.has(p)) fresh.add(p);
     list = removeOutsideProjectiles(split, ARENA);
   }

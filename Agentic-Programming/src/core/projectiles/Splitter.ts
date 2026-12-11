@@ -9,8 +9,8 @@ const EPSILON = 1e-9;
 /**
  * Doc 2.8 (v17 Split details, v18): a circle (radius 12) that splits once. It adds up how far it has flown;
  * in the frame that sum reaches 400 px (a set distance, not depending on the aim point or the player) it is due, and `takeChildren` (doc 3.5 step 6b)
- * returns its two Shards: at its center, 90 degrees left and right of its direction, at 1.2 x base speed x
- * its own difficulty multiplier. It is due only in that one frame (until the next `update`), so a Splitter
+ * returns its two Shards: 12 px either side of its center, both flying straight at the player (v19), at
+ * 1.2 x base speed x its own difficulty multiplier. It is due only in that one frame (until the next `update`), so a Splitter
  * that is not split then (its center was outside the arena, checked by `splitProjectiles`) never splits.
  */
 export class Splitter extends Projectile implements ISplitting {
@@ -43,21 +43,38 @@ export class Splitter extends Projectile implements ISplitting {
   }
 
   /**
-   * Doc 3.1 ISplitting: its two Shards [left, right] if it is due, otherwise none. Returns them only once;
-   * the caller replaces the Splitter with them.
+   * Doc 3.1 ISplitting (v19): its two Shards [left, right] if it is due, otherwise none. They start 12 px to the left
+   * and right of its center, sideways to the direction from its center to `playerPos`, and each flies straight at
+   * `playerPos`, so they converge on the player. If the player is within 12 px of its center (or the position is not
+   * finite), the sideways offset is taken from its own direction and both fly in its own direction.
+   * Returns them only once; the caller replaces the Splitter with them.
    */
-  takeChildren(): Projectile[] {
+  takeChildren(playerPos: Vec2): Projectile[] {
     if (!this.dueNow) return [];
     this.dueNow = false;
     const speed = this.speed;
     if (!(speed > 0)) return [];
-    const ux = this.velocity.x / speed;
-    const uy = this.velocity.y / speed;
-    const at = () => ({ x: this.position.x, y: this.position.y });
-    // y points down on screen, so (uy, -ux) is a quarter turn to the left of the flight direction.
-    return [
-      new Shard(at(), { x: uy * this.shardSpeed, y: -ux * this.shardSpeed }),
-      new Shard(at(), { x: -uy * this.shardSpeed, y: ux * this.shardSpeed }),
-    ];
+    const toPlayer = { x: playerPos.x - this.position.x, y: playerPos.y - this.position.y };
+    const distance = Math.hypot(toPlayer.x, toPlayer.y);
+    const aimAtPlayer = distance > SHARD.sideOffset && Number.isFinite(distance);
+    const forward = aimAtPlayer
+      ? { x: toPlayer.x / distance, y: toPlayer.y / distance }
+      : { x: this.velocity.x / speed, y: this.velocity.y / speed };
+    // y points down on screen, so (y, -x) is a quarter turn to the left (as seen) of `forward`.
+    const left = { x: forward.y, y: -forward.x };
+    const make = (side: number) => {
+      const start = {
+        x: this.position.x + left.x * SHARD.sideOffset * side,
+        y: this.position.y + left.y * SHARD.sideOffset * side,
+      };
+      const dir = aimAtPlayer ? unit({ x: playerPos.x - start.x, y: playerPos.y - start.y }) ?? forward : forward;
+      return new Shard(start, { x: dir.x * this.shardSpeed, y: dir.y * this.shardSpeed });
+    };
+    return [make(1), make(-1)];
   }
+}
+
+function unit(v: Vec2): Vec2 | null {
+  const len = Math.hypot(v.x, v.y);
+  return len > 0 && Number.isFinite(len) ? { x: v.x / len, y: v.y / len } : null;
 }

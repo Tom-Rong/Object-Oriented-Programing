@@ -4,9 +4,9 @@ import { ARENA, PLAYER, WALL } from '../src/core/config';
 import type { Vec2 } from '../src/core/interfaces';
 
 describe('WallSpawner (doc 2.4 v7, V13)', () => {
-  it('uses the doc values: 10.0 s check, max 1, 4.0 s lifetime', () => {
+  it('uses the doc values: 15.0 s check (v19), max 1, 4.0 s lifetime', () => {
     const s = new WallSpawner();
-    expect(s.interval).toBe(10.0);
+    expect(s.interval).toBe(15.0);
     expect(s.maxWalls).toBe(1);
     expect(WALL.lifetime).toBe(4.0);
   });
@@ -15,36 +15,37 @@ describe('WallSpawner (doc 2.4 v7, V13)', () => {
     expect(new WallSpawner().spawn.length).toBe(2);
   });
 
-  describe('timing (v4): check every 10 s, first check at 10.0 s', () => {
-    it('is due at exactly 10.0 s, not before', () => {
+  describe('timing (v19): check every 15 s, first check at 15.0 s', () => {
+    it('is due at exactly 15.0 s, not before', () => {
       const s = new WallSpawner();
-      for (let i = 0; i < 19; i++) expect(s.update(0.5)).toBe(false); // t = 9.5
-      expect(s.update(0.4)).toBe(false); // t = 9.9
-      expect(s.update(0.1)).toBe(true); // t = 10.0
+      for (let i = 0; i < 29; i++) expect(s.update(0.5)).toBe(false); // t = 14.5
+      expect(s.update(0.4)).toBe(false); // t = 14.9
+      expect(s.update(0.1)).toBe(true); // t = 15.0
       expect(s.update(0.5)).toBe(false);
     });
 
-    it('is not due at the old v3 times (3, 6, 9 s)', () => {
+    it('is not due at the old times (3, 6, 9 s from v3; 10 s from v4)', () => {
       const s = new WallSpawner();
       expect(s.update(3)).toBe(false);
       expect(s.update(3)).toBe(false);
       expect(s.update(3)).toBe(false); // t = 9
-      expect(s.update(1)).toBe(true); // t = 10
+      expect(s.update(1)).toBe(false); // t = 10
+      expect(s.update(5)).toBe(true); // t = 15
     });
 
-    it('fires at 10, 20, 30 ... with 60 fps frames (6 times in 60 s)', () => {
+    it('fires at 15, 30, 45, 60 with 60 fps frames (4 times in 60 s)', () => {
       const s = new WallSpawner();
       const dt = 1 / 60;
       const times: number[] = [];
       for (let i = 1; i <= 60 * 60 + 1; i++) if (s.update(dt)) times.push(i * dt);
-      expect(times).toHaveLength(6);
-      times.forEach((t, k) => expect(t).toBeCloseTo(10 * (k + 1), 1));
+      expect(times).toHaveLength(4);
+      times.forEach((t, k) => expect(t).toBeCloseTo(15 * (k + 1), 1));
     });
 
     it('a long frame does not lose checks (catches up one per frame)', () => {
       const s = new WallSpawner();
-      expect(s.update(25)).toBe(true); // 10 s
-      expect(s.update(0)).toBe(true); // 20 s
+      expect(s.update(35)).toBe(true); // 15 s
+      expect(s.update(0)).toBe(true); // 30 s
       expect(s.update(0)).toBe(false); // remaining 5 s
     });
 
@@ -185,39 +186,40 @@ describe('WallSpawner (doc 2.4 v7, V13)', () => {
     return { spawns, skippedAlive, maxSeen, up, upAt };
   }
 
-  describe('timeline (doc 2.4 v5): 4 s lifetime, 10 s check', () => {
-    it('first wall at 10 s, up 10-14 s, no wall until 20 s, then 20-24 s, 30-34 s', () => {
-      const r = simulate(new WallSpawner(), 31);
+  describe('timeline (doc 2.4 v5, v19): 4 s lifetime, 15 s check', () => {
+    it('first wall at 15 s, up 15-19 s, no wall until 30 s, then 30-34 s, 45-49 s', () => {
+      const r = simulate(new WallSpawner(), 46);
       expect(r.spawns).toHaveLength(3);
-      r.spawns.forEach((t, k) => expect(t).toBeCloseTo(10 * (k + 1), 1));
-      expect(r.upAt(9.9)).toBe(false); // nothing before the first check
-      expect(r.upAt(10.1)).toBe(true);
-      expect(r.upAt(13.9)).toBe(true); // up for 4 s
-      expect(r.upAt(14.1)).toBe(false); // gone after 4 s
-      expect(r.upAt(17.0)).toBe(false); // 6 s without a wall
-      expect(r.upAt(19.9)).toBe(false);
-      expect(r.upAt(20.1)).toBe(true); // new wall at the next check
-      expect(r.upAt(23.9)).toBe(true);
-      expect(r.upAt(24.1)).toBe(false);
+      r.spawns.forEach((t, k) => expect(t).toBeCloseTo(15 * (k + 1), 1));
+      expect(r.upAt(10.1)).toBe(false); // not at the old 10 s check
+      expect(r.upAt(14.9)).toBe(false); // nothing before the first check
+      expect(r.upAt(15.1)).toBe(true);
+      expect(r.upAt(18.9)).toBe(true); // up for 4 s
+      expect(r.upAt(19.1)).toBe(false); // gone after 4 s
+      expect(r.upAt(25.0)).toBe(false); // 11 s without a wall
       expect(r.upAt(29.9)).toBe(false);
-      expect(r.upAt(30.1)).toBe(true);
-      // Time with a wall up in 31 s: 4 + 4 + ~1 s.
+      expect(r.upAt(30.1)).toBe(true); // new wall at the next check
+      expect(r.upAt(33.9)).toBe(true);
+      expect(r.upAt(34.1)).toBe(false);
+      expect(r.upAt(44.9)).toBe(false);
+      expect(r.upAt(45.1)).toBe(true);
+      // Time with a wall up in 46 s: 4 + 4 + ~1 s.
       expect(r.up.filter(Boolean).length / 60).toBeCloseTo(9, 0);
       expect(r.maxSeen).toBe(1);
     });
 
-    it('with the default values a check never finds a live wall (4 s < 10 s)', () => {
+    it('with the default values a check never finds a live wall (4 s < 15 s)', () => {
       const r = simulate(new WallSpawner(), 120);
-      expect(r.spawns).toHaveLength(12);
+      expect(r.spawns).toHaveLength(8);
       expect(r.skippedAlive).toHaveLength(0);
       expect(r.maxSeen).toBe(1);
     });
 
     it('a check while a wall is alive is skipped; the next wall comes at the first check after expiry', () => {
-      // Lifetime 25 s with the 10 s check: spawn at 10, skip 20 and 30 (alive until 35), spawn at 40.
-      const r = simulate(new WallSpawner(), 61, 25);
-      expect(r.spawns.map((t) => Math.round(t))).toEqual([10, 40]);
-      expect(r.skippedAlive.map((t) => Math.round(t))).toEqual([20, 30, 50, 60]);
+      // Lifetime 35 s with the 15 s check: spawn at 15, skip 30 and 45 (alive until 50), spawn at 60.
+      const r = simulate(new WallSpawner(), 91, 35);
+      expect(r.spawns.map((t) => Math.round(t))).toEqual([15, 60]);
+      expect(r.skippedAlive.map((t) => Math.round(t))).toEqual([30, 45, 75, 90]);
       expect(r.maxSeen).toBe(1);
     });
   });
@@ -253,8 +255,8 @@ describe('WallSpawner (doc 2.4 v7, V13)', () => {
         maxSeen = Math.max(maxSeen, walls.length);
         expect(walls.length).toBeLessThanOrEqual(1);
       }
-      expect(checks).toBe(60);
-      expect(spawned).toBe(60); // no arena-fit skips any more; 4 s < 10 s so never blocked
+      expect(checks).toBe(40);
+      expect(spawned).toBe(40); // no arena-fit skips any more; 4 s < 15 s so never blocked
       expect(maxSeen).toBe(1);
     });
   });
