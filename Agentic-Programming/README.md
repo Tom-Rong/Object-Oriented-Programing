@@ -39,6 +39,45 @@ Both skins during a stress test (dev-only P key: 100 projectiles of all six type
 
 ![Classic skin](images/classic-skin.png)
 
+## Major changes
+The game changed a lot from the first design, mostly because of the architect's playtesting.
+Each change went into the development doc first and then through the agent pipeline. The doc
+version is shown in brackets. The architect's exact words are in [HUMAN_IN_THE_LOOP.md](HUMAN_IN_THE_LOOP.md).
+
+1. **Bigger, faster arena (v2-v3).** The player starts in the middle of the map. The arena grew
+   to 1280 × 800 (scaled down on small screens), and the player moves faster (320 px/s) because the
+   first version felt slow.
+2. **Stun walls became a ring cage (v4-v7, v19).** Square walls beside the player were replaced by
+   a ring that spawns centered on the player, inspired by Veigar's cage in League of Legends:
+   - Touching the ring freezes the player in place instead of pushing them.
+   - Only one ring exists at a time, each ring stuns only once and lasts 4 s.
+   - A quick 0.3 s warning flash comes before it can stun.
+   - A new ring can spawn every 15 s.
+3. **The dash became a teleport (v9).** The dash was replaced by a blink modeled on Flash from
+   League of Legends. It jumps up to 150 px toward the cursor instantly, and only the landing spot
+   counts.
+4. **Score, HUD and Restart (v10-v11).** The game shows a timer and a blink cooldown bar, and a
+   game-over screen with the best time. The HUD is see-through so it never hides danger. A Restart
+   button was added after the first version shipped without one.
+5. **Six projectile types (v12-v13, items 8-10).** The single projectile became six, each inspired by
+   a League of Legends skill: Bolt, Lance, Wave, Crescent, Seeker star and Splitter. They have
+   unique shapes and abilities.
+   - They are all possible from the first second, with no boss-like unlocks.
+   - They always fly all the way across the map.
+   - They start fully outside the map.
+6. **"Not a waiting game" rule (v13).** After the architect said a slow projectile felt like
+   "waiting forever", a new rule says the arena is never empty for more than 2 s. Every projectile
+   must enter within 1 s, and no type is slower than the base speed. The Evaluator checks this on
+   every change.
+7. **Binary skin (v14).** A second look made of 1s and 0s. The K key switches between Classic and
+   Binary, and only the look changes, never the rules.
+8. **Tuning the new projectiles from play (v16-v19).**
+   - The Crescent is larger than the player.
+   - The Splitter splits after a fixed 400 px instead of depending on the player's position.
+   - Its two Shards fly straight at the player, so standing still is never safe.
+9. **Slower difficulty ramp (v20).** The game was too hard, so difficulty now steps up every 30 s
+   instead of every 10 s. Top speed comes at 5 minutes instead of 100 seconds.
+
 ## Questions
 
 ### How does MCP relate to OOP?
