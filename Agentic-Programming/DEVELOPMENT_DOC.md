@@ -22,6 +22,7 @@
 | v18 | 2026-12-10 | Architect, after the item 10 review: "instead of a distance away from you make it so that it has a set distance before it splits". The Splitter now splits after flying a fixed 400 px from its start, no matter where the player is (was: distance to its aim point + 250 px, which rarely split for players near the walls). 400 px is a default chosen by Claude, confirmed by the architect |
 | v19 | 2026-12-10 | Architect: "make the split try to hit the player instead" and "change the rings cooldown to 15". Then, after a first try with a 20 degree spread that rarely hit a still player, the architect: "have the 2 split to try and hit you". At the split, both Shards now start on either side of the Splitter's center (12 px left and right) and each flies straight at the player's position at that moment, so they converge on the player (was: 90 degrees left and right). The 12 px offset and "no player direction → the Splitter's own direction" are defaults chosen by Claude, confirmed by the architect. Ring spawn check every 15.0 s, first at 15.0 s (was 10.0 s) |
 | v20 | 2026-12-10 | Architect: "the difficulty is a bit tough right now, make it so that it increases every 30 seconds". The difficulty step is now every 30 s (`level = floor(elapsed / 30)`, was 10 s); the × 0.9 interval and × 1.1 speed per step, the floor and the cap are unchanged, so the speed cap is reached at 300 s and the interval floor at 420 s. Confirmed the v18 split distance (400 px) and the v19 Shard offset (12 px) |
+| v21 | 2026-12-11 | Clean-up for clarity (architect: "make the fixes"): added reference images (1, Reference images); updated status labels now that items 8-11 are built (2.8, 3.1, 3.2); use case diagram matches the built game (no menu, K switches skin); failure list in order F1-F9. No rule changes |
 
 > This document is the **single source of truth** for every agent (Developer, Evaluator, Tester).
 > Agents must read it before each task. If the code and this document disagree, the document wins
@@ -58,6 +59,18 @@ time, and the best time is saved as a high score.
   whoever touches its edge). Only the mechanic is borrowed; shapes and art are our own.
 - Vite + TypeScript: https://vite.dev/guide/
 - Vitest: https://vitest.dev/
+
+### Reference images (v21)
+Screenshots of the built game during a stress test (dev-only P key: 100 projectiles of all six types, 61 fps).
+
+**Binary skin:** the player is the `1` in the middle of the ring cage. Bolts are red `0`s, Lances orange rows of `1`s,
+Waves pink bars, Crescents purple, Seeker stars gold and Splitters blue hexagons with `10`.
+
+![Binary skin](images/binary-skin.png)
+
+**Classic skin:** the game-over screen with the Restart button, the time of the run and the best time.
+
+![Classic skin](images/classic-skin.png)
 
 ---
 
@@ -152,9 +165,9 @@ stunned if they touch the ring while trying to get out.
 - **F4:** Stun-lock. The player is stunned again immediately after a stun ends.
 - **F5:** Unbounded objects. Projectiles that leave the arena, or stun walls past their lifetime, are not destroyed.
 - **F6:** The player leaves the arena bounds.
+- **F7:** Core game logic depends on Phaser (it would then be untestable). See 2.7.
 - **F8:** (v12) A projectile stops moving, or disappears inside the arena instead of flying all the way out (2.8; a Splitter turning into Shards is fine).
 - **F9:** (v13) The game feels like a waiting game: the pace limits in 2.8 are broken.
-- **F7:** Core game logic depends on Phaser (it would then be untestable). See 2.7.
 
 ### 2.7 Architecture rule
 - `src/core/` contains **pure TypeScript** game logic with **no Phaser imports**. Everything
@@ -164,7 +177,7 @@ stunned if they touch the ring while trying to get out.
 - Time is passed in explicitly (`dt` in seconds). Core classes never read the clock themselves.
 - Randomness is passed in (`rng: () => number`) so it can be tested with fixed values.
 
-### 2.8 Projectile types (v12; item 8 built, items 9-10 planned)
+### 2.8 Projectile types (v12; all six built in items 8-10)
 **Goal.** More kinds of projectiles to dodge, so the game is harder and less predictable. Everything
 else works as before: controls, stun ring, blink, score, spawn timing and the difficulty ramp.
 
@@ -296,7 +309,7 @@ export interface IStunning { readonly stunDuration: number; }      // seconds
 export interface IStorage { getItem(key: string): string | null; setItem(key: string, value: string): void; } // v10
 ```
 
-Planned for v12 (small interfaces, so a type implements only what it needs):
+Added in v12, built in items 9-10 (small interfaces, so a type implements only what it needs):
 ```ts
 // Bounds (built in item 8): { kind: 'capsule'; ax: number; ay: number; bx: number; by: number; r: number }
 export interface ISplitting { takeChildren(playerPos: Vec2): Projectile[]; } // Splitter only (playerPos added in v19)
@@ -314,7 +327,7 @@ export interface IRetargeting { retarget(playerPos: Vec2): void; } // Seeker sta
 | `MovementController` | core/MovementController.ts | Computes the next position toward a target at a given speed |
 | `BlinkAbility` | core/BlinkAbility.ts | Tracks the blink cooldown and computes the landing point (before arena clamp) |
 | `StunStatus` | core/StunStatus.ts | Tracks the stun timer and the immunity timer |
-| `Lance` / `Wave` / `Crescent` / `Splitter` / `Shard` / `SeekerStar` (v12; `Lance`, `Wave`, `Crescent` and `SeekerStar` built, the rest planned) | core/projectiles/*.ts | Each holds only its own shape and behavior and extends `Projectile` (movement, removal). `Projectile` itself is the Bolt |
+| `Lance` / `Wave` / `Crescent` / `Splitter` / `Shard` / `SeekerStar` (v12; all built) | core/projectiles/*.ts | Each holds only its own shape and behavior and extends `Projectile` (movement, removal). `Projectile` itself is the Bolt |
 | `ProjectileFactory` (v12) | core/ProjectileFactory.ts | Picks a type at random (equal chances) and creates it. `Spawner` keeps the timing and border point, and gets the factory injected |
 | `Spawner` | core/Spawner.ts | Decides when to spawn a projectile, picks a border point, and finds the start position and aim direction (2.8). The factory applies the speed and shape |
 | `capFrameDt` (function) | core/frameTime.ts | Frame step 0: `min(deltaMs / 1000, 0.05)`, 0 for NaN or negative |
@@ -401,10 +414,11 @@ classDiagram
 ```mermaid
 flowchart LR
     U((Player / User))
-    U --> UC1[Start run]
+    U --> UC1[Open page → run starts]
     U --> UC2[Right-click to move]
     U --> UC3[Blink with Space]
     U --> UC4[Restart after Game Over]
+    U --> UC11[Switch skin with K]
     UC2 --> UC5[Touch stun wall → stunned]
     UC3 --> UC5
     S((Game system)) --> UC6[Spawn projectiles]
@@ -514,4 +528,4 @@ that responsibility needs**. This is SRP and ISP applied to the agents themselve
 - After items 8-10: revisit the 10 s wall spawn check from v4 and the spawn interval (more types may make the late game too hard). (v19, architect: ring check is now 15 s. v20, architect: the difficulty now steps every 30 s instead of 10 s, so the spawn interval shrinks three times slower.)
 - v12: are equal chances for all types from the start fair, or too hard early on? (v17, architect: equal chances are ok for now.)
 - `CollisionSystem.circleRect` is unused since v7 (no rect hazards). Keep it for future hazard types or drop it.
-- Not built, by decision of the architect: MenuScene. UC1 (start from menu) in 3.4, `MenuScene` in 3.2 and "Menu" in section 5 item 7 do not apply; the page opens straight into a run.
+- Not built, by decision of the architect: MenuScene. `MenuScene` in 3.2 and "Menu" in section 5 item 7 do not apply; the page opens straight into a run.
